@@ -3,6 +3,7 @@ import { ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from './auth.js';
 import { ApiError } from './common/api-error.js';
 import { vnDate } from './common/vn-time.js';
+import type { ReservationStatus } from './generated/prisma/enums.js';
 import { PrismaService } from './prisma.service.js';
 import { StoreAccessGuard, type StoreRequest } from './store-access.js';
 
@@ -37,7 +38,12 @@ export class StoreController {
     const day = date === undefined ? vnDate() : date;
     if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !vnDateValid(day)) throw new ApiError(400, 'BAD_REQUEST', 'date must be YYYY-MM-DD');
     const rows = await this.prisma.reservation.findMany({
-      where: { serviceDate: new Date(`${day}T00:00:00Z`), listing: { template: { storeId } } },
+      // Unpaid holds are not the store's orders yet, and lapsed holds never were.
+      where: {
+        serviceDate: new Date(`${day}T00:00:00Z`),
+        listing: { template: { storeId } },
+        status: { notIn: ['pending_payment', 'expired'] },
+      },
       include: { listing: { include: { template: true } } },
       orderBy: { createdAt: 'asc' },
       take: 500,
@@ -45,7 +51,14 @@ export class StoreController {
     // No foreign key to profiles; one lookup for all buyers.
     const profiles = await this.prisma.profile.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.userId))] } } });
     const byId = new Map(profiles.map((p) => [p.id, p]));
-    const rank = { reserved: 0, picked_up: 1, no_show: 2, cancelled: 3 } as const;
+    const rank: Record<ReservationStatus, number> = {
+      reserved: 0,
+      picked_up: 1,
+      no_show: 2,
+      cancelled: 3,
+      pending_payment: 4, // filtered out above
+      expired: 5, // filtered out above
+    };
     const time = (d: Date | null) => d?.getTime() ?? 0;
     rows.sort(
       (a, b) =>

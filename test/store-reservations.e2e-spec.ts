@@ -36,8 +36,9 @@ describe('store reservations (e2e)', () => {
       [t.id, o.date ?? day, minutes(o.start ?? 0), minutes((o.start ?? 0) + 60)],
     );
     const { rows: [r] } = await db.query(
-      `INSERT INTO reservations (user_id, listing_id, service_date, quantity, unit_price, code, qr_token, idempotency_key, status, picked_up_quantity, picked_up_at, created_at)
-       VALUES ($1, $2, $3, $4, 30000, $5, $6, $7, $8, $9, $10, $11) RETURNING id`,
+      `INSERT INTO reservations (user_id, listing_id, service_date, quantity, unit_price, code, qr_token, idempotency_key, status, picked_up_quantity, picked_up_at, created_at, hold_expires_at)
+       VALUES ($1, $2, $3, $4, 30000, $5, $6, $7, $8::"ReservationStatus", $9, $10, $11,
+               CASE WHEN $8 = 'pending_payment' THEN now() + interval '10 minutes' END) RETURNING id`,
       [o.user ?? buyer, l.id, o.date ?? day, o.qty ?? 1, newCode(), randomBytes(32).toString('base64url'), randomUUID(), o.status ?? 'reserved', o.picked ?? null, o.pickedAt === undefined ? null : minutes(o.pickedAt), minutes(o.created ?? -100)],
     );
     return r.id as string;
@@ -51,7 +52,13 @@ describe('store reservations (e2e)', () => {
     const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(JWKS).useValue(auth.jwks).compile();
     app = setup(moduleRef.createNestApplication());
     await app.init();
-    const { rows } = await db.query<{ id: string }>(`select id from stores order by name limit 2`);
+    // Stores of its own: borrowed seeded stores can be changed or deleted by parallel files, and must not collect test bags.
+    const { rows } = await db.query<{ id: string }>(
+      `insert into stores (slug, name, category, address, status, updated_at)
+       select 'e2e-store-orders-' || n || '-' || $1, 'Quán đơn ' || n, 'bakery', '1 Test', 'DRAFT', now()
+       from generate_series(1, 2) n order by n returning id`,
+      [buyer],
+    );
     [a, b] = rows.map((r) => r.id);
     await db.query(`insert into store_members (store_id, user_id, role) values ($1,$2,'staff'),($1,$3,'owner'),($4,$5,'staff')`, [a, staff, owner, b, outsider]);
     await db.query(`INSERT INTO profiles (id, full_name, phone, updated_at) VALUES ($1, 'Lan Tran', '+84912345678', now())`, [buyer]);
@@ -59,6 +66,8 @@ describe('store reservations (e2e)', () => {
 
   afterAll(async () => {
     await db.query('delete from store_members where user_id = any($1)', [[staff, owner, outsider]]);
+    await db.query('delete from reservations where user_id = $1', [buyer]);
+    await db.query('delete from stores where id = any($1)', [[a, b]]); // cascades templates and listings
     await db.query('delete from profiles where id = $1', [buyer]);
     await db.end();
     await app.close();
@@ -72,6 +81,8 @@ describe('store reservations (e2e)', () => {
     const pickedNew = await ticket({ status: 'picked_up', qty: 1, picked: 1, pickedAt: -5 });
     const noShow = await ticket({ status: 'no_show', qty: 2 });
     const cancelled = await ticket({ status: 'cancelled', qty: 1 });
+    await ticket({ status: 'pending_payment', qty: 2 }); // unpaid hold: not the store's order yet
+    await ticket({ status: 'expired', qty: 1 }); // lapsed hold
     await ticket({ store: b }); // another store
     await ticket({ date: addDays(day, 1) }); // another day
 
