@@ -202,7 +202,6 @@ describe('admin (e2e)', () => {
   describe('reservations and overview', () => {
     let storeA: string;
     let storeB: string;
-    let activeBefore: number;
     const codes: string[] = [];
 
     async function makeStore(name: string, status: string) {
@@ -239,7 +238,6 @@ describe('admin (e2e)', () => {
     }
 
     beforeAll(async () => {
-      activeBefore = Number((await db.query(`SELECT count(*) n FROM stores WHERE status = 'ACTIVE'`)).rows[0].n);
       storeA = await makeStore('res-a', 'ACTIVE');
       storeB = await makeStore('res-b', 'DRAFT');
       const l1 = await listing(storeA, 'bag one', 30000, 3);
@@ -315,7 +313,8 @@ describe('admin (e2e)', () => {
       const res = await call('get', `/admin/overview?date=${DAY}`);
       expect(res.status).toBe(200);
       expect(res.body.date).toBe(DAY);
-      expect(res.body.activeStores).toBeGreaterThanOrEqual(activeBefore + 1);
+      // A global count: other e2e files create and delete active stores in parallel, so only its shape is checked.
+      expect(Number.isInteger(res.body.activeStores) && res.body.activeStores >= 1).toBe(true);
       expect(res.body.openListings).toBe(2); // the closed one does not count
       expect(res.body.bagsLeft).toBe(7);
       expect(res.body.reservations.reserved).toEqual({ reservations: 4, bags: 8, value: 2 * 30000 + 30000 + 3 * 50000 + 2 * 50000 });

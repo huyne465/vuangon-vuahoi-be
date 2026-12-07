@@ -51,7 +51,13 @@ describe('store access (e2e)', () => {
       .compile();
     app = setup(moduleRef.createNestApplication());
     await app.init();
-    const { rows } = await db.query<{ id: string }>(`select id from stores order by name limit 3`);
+    // Stores of its own: borrowing seeded ones let parallel files delete them (and their members) mid-test.
+    const { rows } = await db.query<{ id: string }>(
+      `insert into stores (slug, name, category, address, status, updated_at)
+       select 'e2e-store-access-' || n || '-' || $1, 'Quán thử ' || n, 'bakery', '1 Test', 'DRAFT', now()
+       from generate_series(1, 3) n order by n returning id`,
+      [owner],
+    );
     [a, b, a2] = rows.map((r) => r.id);
     await db.query(
       `insert into store_members (store_id, user_id, role) values ($1,$2,'owner'),($1,$3,'staff'),($4,$2,'staff')`,
@@ -61,6 +67,7 @@ describe('store access (e2e)', () => {
 
   afterAll(async () => {
     await db.query('delete from store_members where user_id = any($1)', [[owner, staff, buyer]]);
+    await db.query('delete from stores where id = any($1)', [[a, b, a2]]);
     await db.end();
     await app.close();
   });
