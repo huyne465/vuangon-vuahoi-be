@@ -8,7 +8,9 @@ export interface Config {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const errors: string[] = [];
   const databaseUrl = env.DATABASE_URL ?? '';
-  if (!/^postgres(ql)?:\/\//.test(databaseUrl)) errors.push('DATABASE_URL must be a postgres:// URL');
+  if (!databaseUrl) errors.push('DATABASE_URL is not set');
+  else if (!/^postgres(ql)?:\/\//.test(databaseUrl))
+    errors.push('DATABASE_URL must start with postgresql:// (no quotes or spaces around it)');
   const port = Number(env.PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be 1-65535');
   if (errors.length) throw new Error(`invalid environment: ${errors.join('; ')}`);

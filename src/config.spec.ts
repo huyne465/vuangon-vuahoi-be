@@ -12,8 +12,9 @@ describe('loadConfig', () => {
   });
 
   it('fails fast when DATABASE_URL is missing or not postgres', () => {
-    expect(() => loadConfig({})).toThrow('DATABASE_URL');
-    expect(() => loadConfig({ DATABASE_URL: 'mysql://x' })).toThrow('DATABASE_URL');
+    expect(() => loadConfig({})).toThrow('DATABASE_URL is not set');
+    expect(() => loadConfig({ DATABASE_URL: 'mysql://x' })).toThrow('DATABASE_URL must start with');
+    expect(() => loadConfig({ DATABASE_URL: `"${DB}"` })).toThrow('DATABASE_URL must start with');
   });
 
   it('rejects a PORT that is not a valid port number', () => {
