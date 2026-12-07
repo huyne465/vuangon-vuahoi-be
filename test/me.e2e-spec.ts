@@ -78,7 +78,7 @@ describe('/me (e2e)', () => {
       .get('/me')
       .set('Authorization', `Bearer ${await sign()}`)
       .expect(200);
-    expect(res.body).toEqual({ id: userId, email: 'an@example.com', isAdmin: false, profile: null });
+    expect(res.body).toEqual({ id: userId, email: 'an@example.com', isAdmin: false, profile: null, stores: [] });
   });
 
   it('saves the profile, then updates it in place', async () => {

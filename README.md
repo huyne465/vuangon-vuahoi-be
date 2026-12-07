@@ -124,3 +124,16 @@ Nest is an MIT-licensed open source project. It can grow thanks to the sponsors 
 ## License
 
 Nest is [MIT licensed](https://github.com/nestjs/nest/blob/master/LICENSE).
+
+## Making an account a store member (until the admin API exists)
+
+Sellers sign in like buyers; they see "Quán của tôi" once they are in `store_members`. In the Supabase SQL
+editor (staging), replace the email and the store slug; `role` is `owner` or `staff`:
+
+```sql
+insert into store_members (store_id, user_id, role)
+select s.id, u.id, 'owner'
+from auth.users u, stores s
+where u.email = 'seller@example.com' and s.slug = 'bia-quan-01'
+on conflict (store_id, user_id) do update set role = excluded.role;
+```

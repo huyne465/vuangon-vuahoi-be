@@ -49,6 +49,7 @@ model Store {
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
   templates     BagTemplate[]
+  members       StoreMember[]
 
   @@map("stores")
 }
@@ -148,4 +149,23 @@ model Reservation {
   @@unique([userId, idempotencyKey])
   @@index([userId, serviceDate])
   @@map("reservations")
+}
+
+enum StoreRole {
+  owner
+  staff
+}
+
+/// Who may work for a store. No foreign key on user_id: auth.users belongs to Supabase and is absent in CI.
+model StoreMember {
+  storeId   String    @map("store_id") @db.Uuid
+  /// auth.users.id (the token's `sub`).
+  userId    String    @map("user_id") @db.Uuid
+  role      StoreRole
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  store     Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, userId])
+  @@index([userId])
+  @@map("store_members")
 }

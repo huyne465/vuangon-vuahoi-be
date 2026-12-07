@@ -9,10 +9,27 @@ import { MeController } from './me.controller.js';
 import { PrismaService } from './prisma.service.js';
 import { mailProvider, ReservationEmailJob } from './reservation-email.js';
 import { MyReservationsController, ReservationsController } from './reservations.controller.js';
+import { StoreAccessGuard } from './store-access.js';
+import { StoreController } from './store.controller.js';
 
 @Module({
   imports: [ScheduleModule.forRoot()],
-  controllers: [HealthController, CatalogController, MeController, ReservationsController, MyReservationsController],
-  providers: [PrismaService, jwksProvider, AuthGuard, mailProvider, ReservationEmailJob, { provide: APP_FILTER, useClass: ApiErrorFilter }],
+  controllers: [
+    HealthController,
+    CatalogController,
+    MeController,
+    ReservationsController,
+    MyReservationsController,
+    StoreController,
+  ],
+  providers: [
+    PrismaService,
+    jwksProvider,
+    AuthGuard,
+    StoreAccessGuard,
+    mailProvider,
+    ReservationEmailJob,
+    { provide: APP_FILTER, useClass: ApiErrorFilter },
+  ],
 })
 export class AppModule {}
