@@ -1,0 +1,16 @@
+export interface Config {
+  port: number;
+  databaseUrl: string;
+}
+
+/** Checks the environment at startup so a misconfigured deploy fails before it takes traffic.
+ *  Errors name the variable, never its value. */
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const errors: string[] = [];
+  const databaseUrl = env.DATABASE_URL ?? '';
+  if (!/^postgres(ql)?:\/\//.test(databaseUrl)) errors.push('DATABASE_URL must be a postgres:// URL');
+  const port = Number(env.PORT ?? 3000);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be 1-65535');
+  if (errors.length) throw new Error(`invalid environment: ${errors.join('; ')}`);
+  return { port, databaseUrl };
+}

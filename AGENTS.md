@@ -27,6 +27,8 @@ A route handler can return a web `Response`, a `ReadableStream` or an async gene
 
 Nest's packages are ESM only, and this project is ESM too: relative imports end in `.js`, `__dirname` doesn't exist (use `import.meta.dirname`), and tests run on Vitest, so mocks are `vi.fn()`, not `jest.fn()`.
 
-In this project, `src/main.ts` creates the app and listens on `PORT` (3000 by default), `src/app.module.ts` is the root module that imports the others, and `AppController` and `AppService` are samples. Unit tests sit beside the code as `*.spec.ts` and the e2e test is in `test/`; Vitest runs them (`npm test`, `npm run test:e2e`).
+In this project, `src/main.ts` loads `.env` (local only), checks the environment with `loadConfig` (`src/config.ts`) and listens on `PORT` (3000 by default). `src/app.module.ts` is the root module that imports the others; `src/setup.ts` holds wiring shared with the e2e tests (Swagger at `/docs`, shutdown hooks). `PrismaService` (`src/prisma.service.ts`) is the DB client; `GET /health` pings it. Every error leaves the API as `{code, message}`: throw `ApiError` from `src/common/api-error.ts` for known failures and add new codes to its `ErrorCode` type. Unit tests sit beside the code as `*.spec.ts` and the e2e tests are in `test/`; Vitest runs them (`npm test`, `npm run test:e2e`). The e2e tests need a migrated, seeded Postgres in `DATABASE_URL`; they do not read `.env`, which points at Supabase staging.
+
+Deploy: Railway builds the `Dockerfile` on every push to `main`. Its dashboard holds the pre-deploy command (`npx prisma migrate deploy`), the healthcheck path (`/health`) and the variables. CI (`.github/workflows/ci.yml`) runs lint, typecheck, unit and e2e tests against a Postgres service.
 
 When a task says how to test, follow it. When it says nothing, cover the behaviour you change with focused tests rather than adding broad e2e suites.
