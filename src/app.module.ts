@@ -2,11 +2,13 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AdminController, AdminGuard } from './admin.controller.js';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthGuard, jwksProvider } from './auth.js';
 import { ApiErrorFilter } from './common/api-error.js';
 import { CatalogController } from './catalog.controller.js';
 import { HealthController } from './health.controller.js';
 import { MeController } from './me.controller.js';
+import { PickupsController, PickupThrottlerGuard } from './pickups.js';
 import { PrismaService } from './prisma.service.js';
 import { mailProvider, ReservationEmailJob } from './reservation-email.js';
 import { HousekeepingJob } from './housekeeping.js';
@@ -15,7 +17,7 @@ import { StoreAccessGuard } from './store-access.js';
 import { StoreController } from './store.controller.js';
 
 @Module({
-  imports: [ScheduleModule.forRoot()],
+  imports: [ScheduleModule.forRoot(), ThrottlerModule.forRoot([{ ttl: 60_000, limit: 30 }])],
   controllers: [
     HealthController,
     CatalogController,
@@ -24,6 +26,7 @@ import { StoreController } from './store.controller.js';
     MyReservationsController,
     StoreController,
     AdminController,
+    PickupsController,
   ],
   providers: [
     PrismaService,
@@ -31,6 +34,7 @@ import { StoreController } from './store.controller.js';
     AuthGuard,
     StoreAccessGuard,
     AdminGuard,
+    PickupThrottlerGuard,
     mailProvider,
     ReservationEmailJob,
     HousekeepingJob,

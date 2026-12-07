@@ -42,6 +42,8 @@ export interface ReservationRow {
   unitPrice: number;
   createdAt: Date;
   cancelledAt: Date | null;
+  pickedUpAt: Date | null;
+  pickedUpQuantity: number | null;
   listing: ListingRow;
 }
 
@@ -61,6 +63,8 @@ export function toReservationDto(r: ReservationRow, mediaUrl: string) {
     pickupEnd: bag.pickupEnd,
     createdAt: r.createdAt.toISOString(),
     cancelledAt: r.cancelledAt?.toISOString() ?? null,
+    pickedUpAt: r.pickedUpAt?.toISOString() ?? null,
+    pickedUpQuantity: r.pickedUpQuantity,
     bag: { id: bag.id, name: bag.name, image: bag.image },
     store: bag.store,
   };

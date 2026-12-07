@@ -111,11 +111,12 @@ model Profile {
   @@map("profiles")
 }
 
-/// Statuses arrive with the tasks that set them (picked_up in T10, no_show in T15, ...).
+/// Statuses arrive with the tasks that set them (no_show in T15, ...).
 enum ReservationStatus {
   reserved
   cancelled
   no_show
+  picked_up
 }
 
 /// Bags held for a buyer, paid at the store on pickup.
@@ -144,6 +145,12 @@ model Reservation {
   confirmationEmailSentAt DateTime?         @map("confirmation_email_sent_at") @db.Timestamptz
   /// Failed sends so far; the job gives up after 5.
   emailAttempts           Int               @default(0) @map("email_attempts")
+  /// Set by store staff when the bags are handed over.
+  pickedUpAt              DateTime?         @map("picked_up_at") @db.Timestamptz
+  /// auth.users.id of the staff member who confirmed.
+  pickedUpBy              String?           @map("picked_up_by") @db.Uuid
+  /// Bags actually handed over (1 to quantity); the rest are not restocked.
+  pickedUpQuantity        Int?              @map("picked_up_quantity")
   // Restrict: a listing with bookings is closed, never deleted.
   listing                 BagListing        @relation(fields: [listingId], references: [id], onDelete: Restrict)
 
