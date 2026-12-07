@@ -43,7 +43,8 @@ export class PaymentsController {
 
     const amountVnd = ticket.unitPrice * ticket.quantity;
     const txnRef = randomBytes(12).toString('hex'); // 24 alphanumerics, unique per attempt
-    await this.prisma.payment.create({ data: { reservationId: ticket.id, txnRef, amountVnd } });
+    // The refund call must quote this attempt's vnp_CreateDate: derive it from the stored row, not the clock.
+    const payment = await this.prisma.payment.create({ data: { reservationId: ticket.id, txnRef, amountVnd } });
     const url = vnpPayUrl(
       vnp.url,
       {
@@ -58,7 +59,7 @@ export class PaymentsController {
         vnp_Locale: 'vn',
         vnp_ReturnUrl: `${this.cfg.apiPublicUrl}/payments/vnpay/return`,
         vnp_IpAddr: clientIp(req),
-        vnp_CreateDate: vnpDate(now),
+        vnp_CreateDate: vnpDate(payment.createdAt),
         vnp_ExpireDate: vnpDate(ticket.holdExpiresAt),
       },
       vnp.hashSecret,

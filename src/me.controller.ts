@@ -4,6 +4,7 @@ import { AuthGuard, CurrentUser, type AuthUser } from './auth.js';
 import type { Profile } from './generated/prisma/client.js';
 import { AUTH_ADMIN, type AuthAdmin } from './auth-admin.js';
 import { ApiError } from './common/api-error.js';
+import { refundPaid } from './ledger.js';
 import { PrismaService } from './prisma.service.js';
 import { parseProfile } from './profile.js';
 
@@ -73,8 +74,10 @@ export class MeController implements OnModuleInit {
           where: { id: t.id, status: { in: ['reserved', 'pending_payment'] }, listing: { pickupStart: { gt: now } } },
           data: { status: 'cancelled', cancelledAt: now },
         });
-        if (flipped.count)
+        if (flipped.count) {
           await tx.bagListing.update({ where: { id: t.listingId }, data: { quantityLeft: { increment: t.quantity } } });
+          await refundPaid(tx, [t.id]);
+        }
       }
       await tx.reservation.updateMany({ where: { userId: user.id }, data: { email: null } });
       await tx.storeMember.deleteMany({ where: { userId: user.id } });

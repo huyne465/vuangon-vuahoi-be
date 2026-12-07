@@ -124,8 +124,10 @@ enum ReservationStatus {
   pending_payment
   /// A hold that ran out unpaid; the bags went back on sale.
   expired
-  /// Paid online after the ticket was lost (hold expired or cancelled): the payment must be refunded (T18).
+  /// Paid online after the ticket was lost (hold expired or cancelled): the payment must be refunded.
   refund_due
+  /// A `refund_due` ticket whose payment was refunded.
+  refunded
 }
 
 /// Bags held for a buyer, paid at the store on pickup.
@@ -224,8 +226,10 @@ enum PaymentStatus {
   pending
   succeeded
   failed
-  /// Money received that no ticket can use (paid too late, or a second payment for the same ticket): refund it (T18).
+  /// Money received that must go back (paid too late, paid twice, or the ticket was cancelled before pickup).
   refund_due
+  /// Refunded through the provider (or recorded by an admin after a manual refund).
+  refunded
 }
 
 /// One online payment attempt for a reservation (VNPay).
@@ -241,6 +245,11 @@ model Payment {
   status         PaymentStatus @default(pending)
   /// Provider payload without secrets or signatures.
   raw            Json?
+  /// Failed refund calls so far; the refund job gives up after 5 and leaves it to an admin.
+  refundAttempts Int           @default(0) @map("refund_attempts")
+  /// The provider's last refund answer code when it failed (never a message with personal data).
+  refundError    String?       @map("refund_error")
+  refundedAt     DateTime?     @map("refunded_at") @db.Timestamptz
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz
   reservation    Reservation   @relation(fields: [reservationId], references: [id], onDelete: Restrict)

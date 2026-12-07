@@ -1,5 +1,15 @@
 import { createHmac } from 'node:crypto';
-import { vnpDate, vnpPayUrl, vnpQuery, vnpSign, vnpVerify } from './vnpay.js';
+import {
+  REFUND_RESPONSE_FIELDS,
+  vnpDate,
+  vnpPayUrl,
+  vnpPipeSign,
+  vnpQuery,
+  vnpRefundBody,
+  vnpSign,
+  vnpVerify,
+  vnpVerifyRefundResponse,
+} from './vnpay.js';
 
 const secret = 'TESTSECRET';
 
@@ -55,5 +65,31 @@ describe('vnpDate', () => {
   it('is yyyyMMddHHmmss in Vietnam time, across midnight', () => {
     expect(vnpDate(new Date('2026-12-07T10:05:09Z'))).toBe('20261207170509');
     expect(vnpDate(new Date('2026-12-07T17:30:00Z'))).toBe('20261208003000');
+  });
+});
+
+describe('refund signing', () => {
+  const request = {
+    vnp_RequestId: 'req1', vnp_Version: '2.1.0', vnp_Command: 'refund', vnp_TmnCode: 'TESTTMN1', vnp_TransactionType: '02',
+    vnp_TxnRef: 'abc', vnp_Amount: '6000000', vnp_TransactionNo: '14000000', vnp_TransactionDate: '20261207170000',
+    vnp_CreateBy: 'job', vnp_CreateDate: '20261207180000', vnp_IpAddr: '127.0.0.1', vnp_OrderInfo: 'Hoan tien abc',
+  };
+
+  it('signs the request fields joined by | in VNPay order', () => {
+    const body = vnpRefundBody(request, secret);
+    const data = 'req1|2.1.0|refund|TESTTMN1|02|abc|6000000|14000000|20261207170000|job|20261207180000|127.0.0.1|Hoan tien abc';
+    expect(body.vnp_SecureHash).toBe(createHmac('sha512', secret).update(data).digest('hex'));
+  });
+
+  it('accepts a correctly signed answer and rejects a forged one', () => {
+    const answer: Record<string, string> = {
+      vnp_ResponseId: 'r1', vnp_Command: 'refund', vnp_ResponseCode: '00', vnp_Message: 'Refund success', vnp_TmnCode: 'TESTTMN1',
+      vnp_TxnRef: 'abc', vnp_Amount: '6000000', vnp_BankCode: 'NCB', vnp_PayDate: '20261207180001', vnp_TransactionNo: '14000001',
+      vnp_TransactionType: '02', vnp_TransactionStatus: '05', vnp_OrderInfo: 'Hoan tien abc',
+    };
+    answer.vnp_SecureHash = vnpPipeSign(REFUND_RESPONSE_FIELDS, answer, secret);
+    expect(vnpVerifyRefundResponse(answer, secret)).toBe(true);
+    expect(vnpVerifyRefundResponse({ ...answer, vnp_ResponseCode: '91' }, secret)).toBe(false);
+    expect(vnpVerifyRefundResponse({ ...answer, vnp_SecureHash: undefined }, secret)).toBe(false);
   });
 });

@@ -3,6 +3,7 @@ import { ApiBearerAuth } from '@nestjs/swagger';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { AuthGuard } from './auth.js';
 import { ApiError } from './common/api-error.js';
+import { bookSale } from './ledger.js';
 import { PrismaService } from './prisma.service.js';
 import { StoreAccessGuard, type StoreRequest } from './store-access.js';
 
@@ -103,15 +104,19 @@ export class PickupsController {
 
     const now = new Date();
     // One conditional UPDATE: of two phones confirming at once exactly one matches `status = reserved`.
-    const done = await this.prisma.reservation.updateMany({
-      where: { id, status: 'reserved', listing: { pickupEnd: { gte: new Date(now.getTime() - GRACE_MS) } } },
-      data: { status: 'picked_up', pickedUpAt: now, pickedUpBy: req.user!.id, pickedUpQuantity: quantity as number },
+    const done = await this.prisma.$transaction(async (tx) => {
+      const flipped = await tx.reservation.updateMany({
+        where: { id, status: 'reserved', listing: { pickupEnd: { gte: new Date(now.getTime() - GRACE_MS) } } },
+        data: { status: 'picked_up', pickedUpAt: now, pickedUpBy: req.user!.id, pickedUpQuantity: quantity as number },
+      });
+      if (flipped.count) await bookSale(tx, id); // paid online: the store's share becomes payable
+      return flipped;
     });
     const after = (await this.find(storeId, { id }))!;
     if (!done.count) {
       if (after.status === 'picked_up') throw new ApiError(409, 'ALREADY_PICKED_UP', 'this ticket was already picked up');
       if (after.status === 'pending_payment') throw new ApiError(409, 'PAYMENT_PENDING', 'the buyer has not paid yet');
-      if (after.status === 'cancelled' || after.status === 'expired' || after.status === 'refund_due') throw new ApiError(409, 'RESERVATION_CANCELLED', 'the buyer cancelled this ticket');
+      if (after.status === 'cancelled' || after.status === 'expired' || after.status === 'refund_due' || after.status === 'refunded') throw new ApiError(409, 'RESERVATION_CANCELLED', 'the buyer cancelled this ticket');
       throw new ApiError(409, 'PICKUP_WINDOW_CLOSED', 'the pickup window closed more than 30 minutes ago');
     }
     return this.summary(after, now);

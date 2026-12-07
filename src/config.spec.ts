@@ -26,7 +26,7 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ ...ENV, PAYMENTS_MODE: 'sandbox' })).toThrow(/VNP_TMN_CODE.*VNP_HASH_SECRET/);
     expect(() => loadConfig({ ...ENV, PAYMENTS_MODE: 'sandbox', VNP_TMN_CODE: 'T' })).toThrow(/VNP_HASH_SECRET/);
     const cfg = loadConfig({ ...ENV, PAYMENTS_MODE: 'sandbox', VNP_TMN_CODE: 'TESTTMN1', VNP_HASH_SECRET: 'S3CRET' });
-    expect(cfg.vnpay).toEqual({ tmnCode: 'TESTTMN1', hashSecret: 'S3CRET', url: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html' });
+    expect(cfg.vnpay).toEqual({ tmnCode: 'TESTTMN1', hashSecret: 'S3CRET', url: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html', apiUrl: 'https://sandbox.vnpayment.vn/merchant_webapi/api/transaction' });
     expect(loadConfig({ ...ENV, VNP_TMN_CODE: 'TESTTMN1', VNP_HASH_SECRET: 'S3CRET' }).vnpay).toBeUndefined();
   });
 

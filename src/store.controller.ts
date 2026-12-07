@@ -5,7 +5,9 @@ import { ApiError } from './common/api-error.js';
 import { vnDate } from './common/vn-time.js';
 import type { ReservationStatus } from './generated/prisma/enums.js';
 import { PrismaService } from './prisma.service.js';
-import { StoreAccessGuard, type StoreRequest } from './store-access.js';
+import { storeBalance } from './payouts.js';
+import { parseRange } from './settlements.js';
+import { OwnerOnly, StoreAccessGuard, type StoreRequest } from './store-access.js';
 
 @Controller('store/:storeId')
 @UseGuards(AuthGuard, StoreAccessGuard)
@@ -42,7 +44,7 @@ export class StoreController {
       where: {
         serviceDate: new Date(`${day}T00:00:00Z`),
         listing: { template: { storeId } },
-        status: { notIn: ['pending_payment', 'expired', 'refund_due'] },
+        status: { notIn: ['pending_payment', 'expired', 'refund_due', 'refunded'] },
       },
       include: { listing: { include: { template: true } } },
       orderBy: { createdAt: 'asc' },
@@ -59,6 +61,7 @@ export class StoreController {
       pending_payment: 4, // filtered out above
       expired: 5, // filtered out above
       refund_due: 6, // filtered out above
+      refunded: 7, // filtered out above
     };
     const time = (d: Date | null) => d?.getTime() ?? 0;
     rows.sort(
@@ -110,6 +113,32 @@ export class StoreController {
         pickedUpAt: r.pickedUpAt?.toISOString() ?? null,
         cancelledAt: r.cancelledAt?.toISOString() ?? null,
       })),
+    };
+  }
+
+  /**
+   * Owners only. Sales in a date range (tickets picked up, by service date, whatever the payment method) and the
+   * store's online balance (from the ledger: owed for online-paid tickets, paid out, available after 7 days).
+   */
+  @Get('revenue')
+  @OwnerOnly()
+  async revenue(@Param('storeId') storeId: string, @Query() query: Record<string, unknown>) {
+    const { from, to } = parseRange(query);
+    const [sales] = await this.prisma.$queryRaw<{ tickets: bigint; bags: bigint; gross: bigint }[]>`
+      SELECT count(*) AS tickets, coalesce(sum(r.picked_up_quantity), 0) AS bags,
+             coalesce(sum(r.unit_price * r.picked_up_quantity), 0) AS gross
+      FROM reservations r
+      JOIN bag_listings l ON l.id = r.listing_id
+      JOIN bag_templates t ON t.id = l.template_id
+      WHERE t.store_id = ${storeId}::uuid AND r.status = 'picked_up'
+        AND r.service_date BETWEEN ${from}::date AND ${to}::date`;
+    const store = await this.prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { commissionBps: true } });
+    return {
+      from,
+      to,
+      sales: { tickets: Number(sales!.tickets), bags: Number(sales!.bags), grossVnd: Number(sales!.gross) },
+      commissionBps: store.commissionBps,
+      online: await storeBalance(this.prisma, storeId),
     };
   }
 }

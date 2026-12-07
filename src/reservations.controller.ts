@@ -5,6 +5,7 @@ import { AuthGuard, CurrentUser, type AuthUser } from './auth.js';
 import { isOnSale } from './catalog.js';
 import { ApiError } from './common/api-error.js';
 import { loadConfig } from './config.js';
+import { refundPaid } from './ledger.js';
 import { PrismaService } from './prisma.service.js';
 import {
   HOLD_MINUTES,
@@ -153,6 +154,7 @@ export class MyReservationsController {
           where: { id: ticket.listingId },
           data: { quantityLeft: { increment: ticket.quantity } },
         });
+        await refundPaid(tx, [ticket.id]); // paid online: the refund job sends the money back (in full, for now)
       } else if (ticket.status !== 'cancelled') {
         throw new ApiError(409, 'CANCEL_WINDOW_CLOSED', 'pickup has started; this ticket can no longer be cancelled');
       }

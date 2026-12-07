@@ -53,3 +53,36 @@ export const IPN = {
   badSignature: { RspCode: '97', Message: 'Invalid signature' },
   unknown: { RspCode: '99', Message: 'Unknown error' },
 } as const;
+
+// Refund (vnp_Command=refund) on VNPay's merchant API: JSON in and out, each signed over its fields joined by '|'
+// in the order VNPay's docs fix.
+const REFUND_REQUEST_FIELDS = [
+  'vnp_RequestId', 'vnp_Version', 'vnp_Command', 'vnp_TmnCode', 'vnp_TransactionType', 'vnp_TxnRef', 'vnp_Amount',
+  'vnp_TransactionNo', 'vnp_TransactionDate', 'vnp_CreateBy', 'vnp_CreateDate', 'vnp_IpAddr', 'vnp_OrderInfo',
+] as const;
+const REFUND_RESPONSE_FIELDS = [
+  'vnp_ResponseId', 'vnp_Command', 'vnp_ResponseCode', 'vnp_Message', 'vnp_TmnCode', 'vnp_TxnRef', 'vnp_Amount',
+  'vnp_BankCode', 'vnp_PayDate', 'vnp_TransactionNo', 'vnp_TransactionType', 'vnp_TransactionStatus', 'vnp_OrderInfo',
+] as const;
+
+/** A field as text: strings and numbers as they are, anything else (missing, objects) as empty. */
+const text = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? String(v) : '');
+
+const pipeSign = (fields: readonly string[], values: Record<string, unknown>, secret: string) =>
+  vnpSign(fields.map((f) => text(values[f])).join('|'), secret);
+
+export type RefundRequest = Record<(typeof REFUND_REQUEST_FIELDS)[number], string>;
+
+/** The signed JSON body of a full refund request. */
+export function vnpRefundBody(request: RefundRequest, secret: string): RefundRequest & { vnp_SecureHash: string } {
+  return { ...request, vnp_SecureHash: pipeSign(REFUND_REQUEST_FIELDS, request, secret) };
+}
+
+/** True when VNPay's refund answer carries a valid signature. */
+export function vnpVerifyRefundResponse(response: Record<string, unknown>, secret: string): boolean {
+  const given = typeof response.vnp_SecureHash === 'string' ? response.vnp_SecureHash.toLowerCase() : '';
+  const expected = pipeSign(REFUND_RESPONSE_FIELDS, response, secret);
+  return given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+}
+
+export { REFUND_RESPONSE_FIELDS, pipeSign as vnpPipeSign };

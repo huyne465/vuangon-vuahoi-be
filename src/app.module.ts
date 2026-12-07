@@ -12,6 +12,8 @@ import { ConfigController } from './config.controller.js';
 import { HealthController } from './health.controller.js';
 import { MeController } from './me.controller.js';
 import { PaymentsController } from './payments.controller.js';
+import { PayoutsController } from './payouts.controller.js';
+import { paymentGatewayProvider, RefundJob } from './refunds.js';
 import { PickupsController, PickupThrottlerGuard } from './pickups.js';
 import { PrismaService } from './prisma.service.js';
 import { mailProvider, ReservationEmailJob } from './reservation-email.js';
@@ -34,6 +36,7 @@ import { StoreController } from './store.controller.js';
     SettlementsController,
     PickupsController,
     PaymentsController,
+    PayoutsController,
   ],
   providers: [
     PrismaService,
@@ -44,6 +47,8 @@ import { StoreController } from './store.controller.js';
     AdminGuard,
     PickupThrottlerGuard,
     mailProvider,
+    paymentGatewayProvider,
+    RefundJob,
     ReservationEmailJob,
     HousekeepingJob,
     { provide: APP_FILTER, useClass: ApiErrorFilter },

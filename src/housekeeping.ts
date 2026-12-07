@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { bookSale } from './ledger.js';
 import { PrismaService } from './prisma.service.js';
 
 /** Pickup is over this long ago and the ticket was never collected. */
@@ -66,11 +67,17 @@ export class HousekeepingJob {
    * Uses the database clock, and the Vietnam date computed in SQL, so app and DB never disagree.
    */
   async runBatch(): Promise<{ noShows: number; closed: number }> {
-    const noShows = await this.prisma.$executeRaw`
-      UPDATE reservations r SET status = 'no_show'
-      FROM bag_listings l
-      WHERE l.id = r.listing_id AND r.status = 'reserved'
-        AND l.pickup_end + make_interval(mins => ${NO_SHOW_GRACE_MINUTES}::int) < now()`;
+    // A no-show who paid online is not refunded: the sale is booked as if picked up.
+    const noShows = await this.prisma.$transaction(async (tx) => {
+      const flipped = await tx.$queryRaw<{ id: string }[]>`
+        UPDATE reservations r SET status = 'no_show'
+        FROM bag_listings l
+        WHERE l.id = r.listing_id AND r.status = 'reserved'
+          AND l.pickup_end + make_interval(mins => ${NO_SHOW_GRACE_MINUTES}::int) < now()
+        RETURNING r.id`;
+      for (const { id } of flipped) await bookSale(tx, id);
+      return flipped.length;
+    });
     const closed = await this.prisma.$executeRaw`
       UPDATE bag_listings SET status = 'closed', updated_at = now()
       WHERE status IN ('open', 'paused') AND service_date < (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date`;

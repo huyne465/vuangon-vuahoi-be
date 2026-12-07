@@ -22,6 +22,8 @@ export interface VnpayConfig {
   hashSecret: string;
   /** Payment page, e.g. https://sandbox.vnpayment.vn/paymentv2/vpcpay.html */
   url: string;
+  /** Merchant API (refunds), e.g. https://sandbox.vnpayment.vn/merchant_webapi/api/transaction */
+  apiUrl: string;
 }
 
 export type PaymentsMode = 'off' | 'sandbox';
@@ -68,6 +70,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
             tmnCode: env.VNP_TMN_CODE,
             hashSecret: env.VNP_HASH_SECRET,
             url: env.VNP_URL ?? 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+            apiUrl: env.VNP_API_URL ?? 'https://sandbox.vnpayment.vn/merchant_webapi/api/transaction',
           },
         }
       : {}),
