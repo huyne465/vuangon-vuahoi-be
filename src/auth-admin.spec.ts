@@ -11,7 +11,7 @@ describe('SupabaseAuthAdmin', () => {
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe('https://abc.supabase.co/auth/v1/admin/users/u1');
     expect(init.method).toBe('DELETE');
-    expect(init.headers).toEqual({ apikey: 'sb_secret_x', Authorization: 'Bearer sb_secret_x' });
+    expect(init.headers).toEqual({ apikey: 'sb_secret_x' }); // never as Bearer: not a JWT
   });
 
   it('throws on other failures without the key in the message', async () => {

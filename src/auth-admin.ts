@@ -14,7 +14,8 @@ export class SupabaseAuthAdmin implements AuthAdmin {
   async deleteUser(id: string): Promise<void> {
     const res = await fetch(`${this.cfg.url}/auth/v1/admin/users/${encodeURIComponent(id)}`, {
       method: 'DELETE',
-      headers: { apikey: this.cfg.secretKey, Authorization: `Bearer ${this.cfg.secretKey}` },
+      // New sb_secret_ keys go on `apikey` only: as a Bearer token Supabase parses them as a JWT and rejects them.
+      headers: { apikey: this.cfg.secretKey },
       signal: AbortSignal.timeout(10_000),
     });
     // Status only: never the key or the body.
