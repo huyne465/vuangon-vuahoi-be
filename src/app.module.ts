@@ -21,6 +21,8 @@ import { HousekeepingJob } from './housekeeping.js';
 import { MyReservationsController, ReservationsController } from './reservations.controller.js';
 import { StoreAccessGuard } from './store-access.js';
 import { StoreController } from './store.controller.js';
+import { TemplatesController } from './templates.controller.js';
+import { mediaStorageProvider } from './media-storage.js';
 
 @Module({
   imports: [ScheduleModule.forRoot(), ThrottlerModule.forRoot([{ ttl: 60_000, limit: 30 }])],
@@ -32,6 +34,7 @@ import { StoreController } from './store.controller.js';
     ReservationsController,
     MyReservationsController,
     StoreController,
+    TemplatesController,
     AdminController,
     SettlementsController,
     PickupsController,
@@ -44,6 +47,7 @@ import { StoreController } from './store.controller.js';
     authAdminProvider,
     AuthGuard,
     StoreAccessGuard,
+    mediaStorageProvider,
     AdminGuard,
     PickupThrottlerGuard,
     mailProvider,
