@@ -7,6 +7,8 @@ export interface Config {
   authIssuer: string;
   /** Booking confirmation emails (Resend). Absent unless both RESEND_API_KEY and MAIL_FROM are set. */
   mail?: MailConfig;
+  /** Deleting a Supabase Auth user (DELETE /me). Absent unless SUPABASE_SECRET_KEY is set. */
+  authAdmin?: { url: string; secretKey: string };
 }
 
 export interface MailConfig {
@@ -33,6 +35,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl,
     mediaUrl: `${supabaseUrl}/storage/v1/object/public/media`,
     authIssuer: `${supabaseUrl}/auth/v1`,
+    ...(env.SUPABASE_SECRET_KEY ? { authAdmin: { url: supabaseUrl, secretKey: env.SUPABASE_SECRET_KEY } } : {}),
     ...(env.RESEND_API_KEY && env.MAIL_FROM ? { mail: { apiKey: env.RESEND_API_KEY, from: env.MAIL_FROM } } : {}),
   };
 }

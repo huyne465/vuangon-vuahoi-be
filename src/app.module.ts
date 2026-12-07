@@ -5,6 +5,7 @@ import { AdminController, AdminGuard } from './admin.controller.js';
 import { SettlementsController } from './settlements.controller.js';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthGuard, jwksProvider } from './auth.js';
+import { authAdminProvider } from './auth-admin.js';
 import { ApiErrorFilter } from './common/api-error.js';
 import { CatalogController } from './catalog.controller.js';
 import { HealthController } from './health.controller.js';
@@ -33,6 +34,7 @@ import { StoreController } from './store.controller.js';
   providers: [
     PrismaService,
     jwksProvider,
+    authAdminProvider,
     AuthGuard,
     StoreAccessGuard,
     AdminGuard,

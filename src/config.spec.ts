@@ -13,6 +13,11 @@ describe('loadConfig', () => {
     });
   });
 
+  it('enables account deletion only when SUPABASE_SECRET_KEY is set', () => {
+    expect(loadConfig(ENV).authAdmin).toBeUndefined();
+    expect(loadConfig({ ...ENV, SUPABASE_SECRET_KEY: 'sb_secret_x' }).authAdmin).toEqual({ url: 'https://abc.supabase.co', secretKey: 'sb_secret_x' });
+  });
+
   it('uses the PORT the platform injects', () => {
     expect(loadConfig({ ...ENV, PORT: '8080' }).port).toBe(8080);
   });
