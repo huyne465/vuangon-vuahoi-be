@@ -7,6 +7,7 @@ import { ApiError } from './common/api-error.js';
 import { loadConfig } from './config.js';
 import { PrismaService } from './prisma.service.js';
 import {
+  HOLD_MINUTES,
   MAX_BAGS_PER_DAY,
   newCode,
   newQrToken,
@@ -22,6 +23,7 @@ const withBag = { listing: { include: { template: { include: { store: true } } }
 @ApiBearerAuth()
 export class ReservationsController {
   private readonly mediaUrl = loadConfig().mediaUrl;
+  private readonly paymentsMode = loadConfig().paymentsMode;
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -65,7 +67,7 @@ export class ReservationsController {
       if (!isOnSale(listing, now)) throw new ApiError(409, 'BAG_UNAVAILABLE', 'this bag is paused or no longer taking bookings');
 
       const booked = await tx.reservation.aggregate({
-        where: { userId: user.id, serviceDate: listing.serviceDate, status: { not: 'cancelled' } },
+        where: { userId: user.id, serviceDate: listing.serviceDate, status: { in: ['reserved', 'pending_payment', 'picked_up', 'no_show'] } },
         _sum: { quantity: true },
       });
       if ((booked._sum.quantity ?? 0) + quantity > MAX_BAGS_PER_DAY)
@@ -89,6 +91,9 @@ export class ReservationsController {
           qrToken: newQrToken(),
           idempotencyKey,
           email: user.email,
+          ...(this.paymentsMode === 'sandbox'
+            ? { status: 'pending_payment' as const, holdExpiresAt: new Date(now.getTime() + HOLD_MINUTES * 60_000) }
+            : {}),
         },
         include: withBag,
       });
@@ -135,10 +140,10 @@ export class MyReservationsController {
   async cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     const now = new Date();
     const row = await this.prisma.$transaction(async (tx) => {
-      // Only a reserved ticket before pickup flips; concurrent cancels queue on the row and the rest flip nothing,
+      // Only a reserved or held ticket before pickup flips; concurrent cancels queue on the row and the rest flip nothing,
       // so the bags go back once.
       const flipped = await tx.reservation.updateMany({
-        where: { id, userId: user.id, status: 'reserved', listing: { pickupStart: { gt: now } } },
+        where: { id, userId: user.id, status: { in: ['reserved', 'pending_payment'] }, listing: { pickupStart: { gt: now } } },
         data: { status: 'cancelled', cancelledAt: now },
       });
       const ticket = await tx.reservation.findFirst({ where: { id, userId: user.id }, include: withBag });

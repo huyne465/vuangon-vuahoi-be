@@ -19,13 +19,14 @@ export class PickupThrottlerGuard extends ThrottlerGuard {
   }
 }
 
-export type PickupState = 'eligible' | 'early' | 'expired' | 'already_picked' | 'cancelled';
+export type PickupState = 'eligible' | 'early' | 'expired' | 'already_picked' | 'cancelled' | 'unpaid';
 
 const include = { listing: { include: { template: true } } } as const;
 type Ticket = NonNullable<Awaited<ReturnType<PickupsController['find']>>>;
 
 export function pickupState(t: { status: string; listing: { pickupStart: Date; pickupEnd: Date } }, now: Date): PickupState {
   if (t.status === 'picked_up') return 'already_picked';
+  if (t.status === 'pending_payment') return 'unpaid';
   if (t.status !== 'reserved') return 'cancelled';
   if (now.getTime() > t.listing.pickupEnd.getTime() + GRACE_MS) return 'expired';
   return now < t.listing.pickupStart ? 'early' : 'eligible';
@@ -109,7 +110,8 @@ export class PickupsController {
     const after = (await this.find(storeId, { id }))!;
     if (!done.count) {
       if (after.status === 'picked_up') throw new ApiError(409, 'ALREADY_PICKED_UP', 'this ticket was already picked up');
-      if (after.status === 'cancelled') throw new ApiError(409, 'RESERVATION_CANCELLED', 'the buyer cancelled this ticket');
+      if (after.status === 'pending_payment') throw new ApiError(409, 'PAYMENT_PENDING', 'the buyer has not paid yet');
+      if (after.status === 'cancelled' || after.status === 'expired') throw new ApiError(409, 'RESERVATION_CANCELLED', 'the buyer cancelled this ticket');
       throw new ApiError(409, 'PICKUP_WINDOW_CLOSED', 'the pickup window closed more than 30 minutes ago');
     }
     return this.summary(after, now);

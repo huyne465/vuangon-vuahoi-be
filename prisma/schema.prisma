@@ -51,6 +51,8 @@ model Store {
   templates     BagTemplate[]
   members       StoreMember[]
   settlements   StoreSettlement[]
+  ledgerEntries LedgerEntry[]
+  payouts       Payout[]
 
   @@map("stores")
 }
@@ -118,6 +120,10 @@ enum ReservationStatus {
   cancelled
   no_show
   picked_up
+  /// Paid online (PAYMENTS_MODE on): bags held until `holdExpiresAt`, not yet paid.
+  pending_payment
+  /// A hold that ran out unpaid; the bags went back on sale.
+  expired
 }
 
 /// Bags held for a buyer, paid at the store on pickup.
@@ -154,6 +160,10 @@ model Reservation {
   pickedUpQuantity        Int?              @map("picked_up_quantity")
   /// The settlement that counted this ticket; a ticket belongs to at most one.
   settlementId            String?           @map("settlement_id") @db.Uuid
+  /// Set while `pending_payment`: when the hold ends (a CHECK requires it).
+  holdExpiresAt           DateTime?         @map("hold_expires_at") @db.Timestamptz
+  payments                Payment[]
+  ledgerEntries           LedgerEntry[]
   settlement              StoreSettlement?  @relation(fields: [settlementId], references: [id], onDelete: Restrict)
   // Restrict: a listing with bookings is closed, never deleted.
   listing                 BagListing        @relation(fields: [listingId], references: [id], onDelete: Restrict)
@@ -206,4 +216,82 @@ model StoreSettlement {
 
   @@index([storeId, createdAt])
   @@map("store_settlements")
+}
+
+enum PaymentStatus {
+  pending
+  succeeded
+  failed
+}
+
+/// One online payment attempt for a reservation (VNPay).
+model Payment {
+  id             String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reservationId  String        @map("reservation_id") @db.Uuid
+  provider       String        @default("vnpay")
+  /// Our reference sent to the provider; unique, so a replayed callback finds the same row.
+  txnRef         String        @unique @map("txn_ref")
+  providerTxnNo  String?       @map("provider_txn_no")
+  /// Whole VND, > 0.
+  amountVnd      Int           @map("amount_vnd")
+  status         PaymentStatus @default(pending)
+  /// Provider payload without secrets or signatures.
+  raw            Json?
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  reservation    Reservation   @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  ledgerEntries  LedgerEntry[]
+
+  @@index([reservationId])
+  @@map("payments")
+}
+
+enum LedgerKind {
+  PAYMENT
+  COMMISSION
+  WITHHOLDING
+  SELLER_PAYABLE
+  REFUND
+  PAYOUT
+}
+
+/// Append-only (the database rejects UPDATE, DELETE and TRUNCATE). Amounts are whole VND, signed, from the platform's view:
+/// PAYMENT +gross received; COMMISSION and WITHHOLDING +amounts the platform keeps or owes the tax office;
+/// SELLER_PAYABLE +amount owed to the store; REFUND negative (reverses a PAYMENT); PAYOUT negative (reduces what is owed).
+model LedgerEntry {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  storeId       String       @map("store_id") @db.Uuid
+  reservationId String?      @map("reservation_id") @db.Uuid
+  paymentId     String?      @map("payment_id") @db.Uuid
+  payoutId      String?      @map("payout_id") @db.Uuid
+  kind          LedgerKind
+  /// Signed, never 0.
+  amountVnd     Int          @map("amount_vnd")
+  note          String?
+  store         Store        @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  reservation   Reservation? @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  payment       Payment?     @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  payout        Payout?      @relation(fields: [payoutId], references: [id], onDelete: Restrict)
+
+  @@index([storeId, createdAt])
+  @@index([reservationId])
+  @@map("ledger_entries")
+}
+
+/// Money transferred to a store; its ledger PAYOUT entry reduces SELLER_PAYABLE.
+model Payout {
+  id        String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  storeId   String        @map("store_id") @db.Uuid
+  /// Whole VND, > 0.
+  amountVnd Int           @map("amount_vnd")
+  reference String
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  /// auth.users.id of the admin.
+  createdBy String        @map("created_by") @db.Uuid
+  store     Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  entries   LedgerEntry[]
+
+  @@index([storeId, createdAt])
+  @@map("payouts")
 }

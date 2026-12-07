@@ -64,13 +64,13 @@ export class MeController implements OnModuleInit {
     const now = new Date();
     await this.prisma.$transaction(async (tx) => {
       const upcoming = await tx.reservation.findMany({
-        where: { userId: user.id, status: 'reserved', listing: { pickupStart: { gt: now } } },
+        where: { userId: user.id, status: { in: ['reserved', 'pending_payment'] }, listing: { pickupStart: { gt: now } } },
         select: { id: true, listingId: true, quantity: true },
       });
       for (const t of upcoming) {
         // Same conditional flip as the buyer cancel, so a concurrent pickup or cancel never restocks twice.
         const flipped = await tx.reservation.updateMany({
-          where: { id: t.id, status: 'reserved', listing: { pickupStart: { gt: now } } },
+          where: { id: t.id, status: { in: ['reserved', 'pending_payment'] }, listing: { pickupStart: { gt: now } } },
           data: { status: 'cancelled', cancelledAt: now },
         });
         if (flipped.count)

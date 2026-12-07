@@ -5,6 +5,9 @@ import { toBagDto, type ListingRow } from './catalog.js';
 /** Per person, per day (the listing's Vietnam date), across stores. */
 export const MAX_BAGS_PER_DAY = 3;
 
+/** How long an unpaid ticket keeps its bags. */
+export const HOLD_MINUTES = 10;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function parseReservationRequest(body: unknown): { listingId: string; quantity: number } {
@@ -44,6 +47,7 @@ export interface ReservationRow {
   cancelledAt: Date | null;
   pickedUpAt: Date | null;
   pickedUpQuantity: number | null;
+  holdExpiresAt: Date | null;
   listing: ListingRow;
 }
 
@@ -65,6 +69,8 @@ export function toReservationDto(r: ReservationRow, mediaUrl: string) {
     cancelledAt: r.cancelledAt?.toISOString() ?? null,
     pickedUpAt: r.pickedUpAt?.toISOString() ?? null,
     pickedUpQuantity: r.pickedUpQuantity,
+    /** While `pending_payment`: when the bags go back on sale. */
+    holdExpiresAt: r.holdExpiresAt?.toISOString() ?? null,
     bag: { id: bag.id, name: bag.name, image: bag.image },
     store: bag.store,
   };

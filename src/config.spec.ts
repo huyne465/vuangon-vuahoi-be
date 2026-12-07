@@ -10,7 +10,14 @@ describe('loadConfig', () => {
       databaseUrl: DB,
       mediaUrl: 'https://abc.supabase.co/storage/v1/object/public/media',
       authIssuer: 'https://abc.supabase.co/auth/v1',
+      paymentsMode: 'off',
     });
+  });
+
+  it('accepts PAYMENTS_MODE off or sandbox and rejects anything else', () => {
+    expect(loadConfig({ ...ENV, PAYMENTS_MODE: 'sandbox' }).paymentsMode).toBe('sandbox');
+    expect(loadConfig({ ...ENV, PAYMENTS_MODE: 'off' }).paymentsMode).toBe('off');
+    for (const bad of ['', 'Sandbox', 'on', 'live', 'sandbox ']) expect(() => loadConfig({ ...ENV, PAYMENTS_MODE: bad })).toThrow(/PAYMENTS_MODE/);
   });
 
   it('enables account deletion only when SUPABASE_SECRET_KEY is set', () => {

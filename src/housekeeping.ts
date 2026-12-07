@@ -9,6 +9,7 @@ export const NO_SHOW_GRACE_MINUTES = 30;
 export class HousekeepingJob {
   private readonly log = new Logger(HousekeepingJob.name);
   private running = false;
+  private holdRunning = false;
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -24,6 +25,40 @@ export class HousekeepingJob {
     } finally {
       this.running = false;
     }
+  }
+
+  /** Every minute: unpaid holds past `hold_expires_at` go back on sale. */
+  @Cron(CronExpression.EVERY_MINUTE)
+  async holdTick() {
+    if (this.holdRunning) return;
+    this.holdRunning = true;
+    try {
+      const n = await this.expireHolds();
+      if (n) this.log.log(`housekeeping: ${n} unpaid holds expired`);
+    } catch (e) {
+      this.log.error(`hold expiry failed: ${(e as Error).message}`);
+    } finally {
+      this.holdRunning = false;
+    }
+  }
+
+  /**
+   * One transaction. The conditional UPDATE decides which run owns each hold (a concurrent run waits on the row
+   * locks, then matches nothing), so the bags are restocked exactly once. Database clock.
+   */
+  async expireHolds(): Promise<number> {
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<{ listing_id: string; quantity: number }[]>`
+        UPDATE reservations SET status = 'expired'
+        WHERE status = 'pending_payment' AND hold_expires_at < now()
+        RETURNING listing_id, quantity`;
+      const bags = new Map<string, number>();
+      for (const r of rows) bags.set(r.listing_id, (bags.get(r.listing_id) ?? 0) + r.quantity);
+      // Sorted so two transactions never lock listings in opposite orders.
+      for (const [id, qty] of [...bags].sort(([a], [b]) => (a < b ? -1 : 1)))
+        await tx.$executeRaw`UPDATE bag_listings SET quantity_left = quantity_left + ${qty}::int, updated_at = now() WHERE id = ${id}::uuid`;
+      return rows.length;
+    });
   }
 
   /**

@@ -9,7 +9,11 @@ export interface Config {
   mail?: MailConfig;
   /** Deleting a Supabase Auth user (DELETE /me). Absent unless SUPABASE_SECRET_KEY is set. */
   authAdmin?: { url: string; secretKey: string };
+  /** `off` (default): pay at the store. `sandbox`: bookings are held pending online payment. */
+  paymentsMode: PaymentsMode;
 }
+
+export type PaymentsMode = 'off' | 'sandbox';
 
 export interface MailConfig {
   apiKey: string;
@@ -29,12 +33,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (!/^https?:\/\/[^\s"']+$/.test(supabaseUrl)) errors.push('SUPABASE_URL must be an https:// URL');
   const port = Number(env.PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be 1-65535');
+  // A typo here must not silently change how money works.
+  const paymentsMode = env.PAYMENTS_MODE ?? 'off';
+  if (paymentsMode !== 'off' && paymentsMode !== 'sandbox') errors.push("PAYMENTS_MODE must be 'off' or 'sandbox'");
   if (errors.length) throw new Error(`invalid environment: ${errors.join('; ')}`);
   return {
     port,
     databaseUrl,
     mediaUrl: `${supabaseUrl}/storage/v1/object/public/media`,
     authIssuer: `${supabaseUrl}/auth/v1`,
+    paymentsMode: paymentsMode as PaymentsMode,
     ...(env.SUPABASE_SECRET_KEY ? { authAdmin: { url: supabaseUrl, secretKey: env.SUPABASE_SECRET_KEY } } : {}),
     ...(env.RESEND_API_KEY && env.MAIL_FROM ? { mail: { apiKey: env.RESEND_API_KEY, from: env.MAIL_FROM } } : {}),
   };

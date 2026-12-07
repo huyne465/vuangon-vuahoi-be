@@ -8,6 +8,7 @@ import { AuthGuard, jwksProvider } from './auth.js';
 import { authAdminProvider } from './auth-admin.js';
 import { ApiErrorFilter } from './common/api-error.js';
 import { CatalogController } from './catalog.controller.js';
+import { ConfigController } from './config.controller.js';
 import { HealthController } from './health.controller.js';
 import { MeController } from './me.controller.js';
 import { PickupsController, PickupThrottlerGuard } from './pickups.js';
@@ -22,6 +23,7 @@ import { StoreController } from './store.controller.js';
   imports: [ScheduleModule.forRoot(), ThrottlerModule.forRoot([{ ttl: 60_000, limit: 30 }])],
   controllers: [
     HealthController,
+    ConfigController,
     CatalogController,
     MeController,
     ReservationsController,

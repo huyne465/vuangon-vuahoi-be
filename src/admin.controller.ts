@@ -177,7 +177,7 @@ export class AdminController {
   @Get('reservations')
   @ApiQuery({ name: 'date', required: false, description: 'Service date, YYYY-MM-DD' })
   @ApiQuery({ name: 'storeId', required: false })
-  @ApiQuery({ name: 'status', required: false, enum: ['reserved', 'picked_up', 'cancelled', 'no_show'] })
+  @ApiQuery({ name: 'status', required: false, enum: ['reserved', 'picked_up', 'cancelled', 'no_show', 'pending_payment', 'expired'] })
   @ApiQuery({ name: 'code', required: false })
   @ApiQuery({ name: 'limit', required: false, description: '1-100, default 50' })
   @ApiQuery({ name: 'cursor', required: false })
@@ -250,7 +250,7 @@ export class AdminController {
       activeStores,
       openListings: listings._count,
       bagsLeft: listings._sum.quantityLeft ?? 0,
-      reservations: { reserved: stat('reserved'), picked_up: stat('picked_up'), cancelled: stat('cancelled'), no_show: stat('no_show') },
+      reservations: { reserved: stat('reserved'), picked_up: stat('picked_up'), cancelled: stat('cancelled'), no_show: stat('no_show'), pending_payment: stat('pending_payment'), expired: stat('expired') },
       /** Value of bags still reserved (unit price x quantity), whole VND. */
       reservedValue: stat('reserved').value,
     };
