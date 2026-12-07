@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
+import { AdminController, AdminGuard } from './admin.controller.js';
 import { AuthGuard, jwksProvider } from './auth.js';
 import { ApiErrorFilter } from './common/api-error.js';
 import { CatalogController } from './catalog.controller.js';
@@ -21,12 +22,14 @@ import { StoreController } from './store.controller.js';
     ReservationsController,
     MyReservationsController,
     StoreController,
+    AdminController,
   ],
   providers: [
     PrismaService,
     jwksProvider,
     AuthGuard,
     StoreAccessGuard,
+    AdminGuard,
     mailProvider,
     ReservationEmailJob,
     { provide: APP_FILTER, useClass: ApiErrorFilter },

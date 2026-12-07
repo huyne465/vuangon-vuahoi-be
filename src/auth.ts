@@ -8,6 +8,8 @@ import { loadConfig } from './config.js';
 export interface AuthUser {
   id: string;
   email: string | null;
+  /** Supabase's authenticator assurance level: aal2 means the session passed MFA (TOTP). */
+  aal: 'aal1' | 'aal2';
 }
 
 /** Supabase's public signing keys, fetched and cached by jose. Tests replace it with a local key set. */
@@ -36,7 +38,11 @@ export class AuthGuard implements CanActivate {
         audience: 'authenticated',
         requiredClaims: ['sub'],
       });
-      req.user = { id: payload.sub!, email: typeof payload.email === 'string' ? payload.email : null };
+      req.user = {
+        id: payload.sub!,
+        email: typeof payload.email === 'string' ? payload.email : null,
+        aal: payload.aal === 'aal2' ? 'aal2' : 'aal1',
+      };
       return true;
     } catch (e) {
       // Keys we could not fetch say nothing about the token: answer 503 so the app keeps the user signed in.

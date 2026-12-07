@@ -119,7 +119,7 @@ export function parseBagQuery(raw: Record<string, unknown>): BagQuery {
 }
 
 /** "Bánh mì Đà Lạt" → "banh mi da lat", so a search typed without accents still matches. */
-const fold = (s: string) =>
+export const fold = (s: string) =>
   s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
 
 // ponytail: filters in memory; one day's catalog is a few hundred bags at most. Move to SQL past that.
