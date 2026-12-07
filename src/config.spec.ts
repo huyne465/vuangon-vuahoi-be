@@ -9,6 +9,7 @@ describe('loadConfig', () => {
       port: 3000,
       databaseUrl: DB,
       mediaUrl: 'https://abc.supabase.co/storage/v1/object/public/media',
+      authIssuer: 'https://abc.supabase.co/auth/v1',
     });
   });
 

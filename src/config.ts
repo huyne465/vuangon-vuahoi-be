@@ -3,6 +3,8 @@ export interface Config {
   databaseUrl: string;
   /** Public URL of the `media` bucket: `<SUPABASE_URL>/storage/v1/object/public/media`. */
   mediaUrl: string;
+  /** Supabase Auth: the `iss` of its access tokens; its signing keys are at `<authIssuer>/.well-known/jwks.json`. */
+  authIssuer: string;
 }
 
 /** Checks the environment at startup so a misconfigured deploy fails before it takes traffic.
@@ -18,5 +20,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const port = Number(env.PORT ?? 3000);
   if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT must be 1-65535');
   if (errors.length) throw new Error(`invalid environment: ${errors.join('; ')}`);
-  return { port, databaseUrl, mediaUrl: `${supabaseUrl}/storage/v1/object/public/media` };
+  return {
+    port,
+    databaseUrl,
+    mediaUrl: `${supabaseUrl}/storage/v1/object/public/media`,
+    authIssuer: `${supabaseUrl}/auth/v1`,
+  };
 }

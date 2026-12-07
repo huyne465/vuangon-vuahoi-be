@@ -1,5 +1,5 @@
-// Only the tables T01 needs. Profiles, store members and reservations arrive with the
-// tasks that use them (T05, T09, T06), each in its own migration.
+// Tables arrive with the tasks that use them, each in its own migration:
+// catalog (T01), profiles (T05); store members (T09) and reservations (T06) next.
 
 generator client {
   provider     = "prisma-client"
@@ -92,4 +92,19 @@ model BagListing {
   @@unique([templateId, serviceDate])
   @@index([serviceDate, status])
   @@map("bag_listings")
+}
+
+/// One per Supabase Auth user, created by PUT /me/profile. No foreign key to auth.users:
+/// that schema belongs to Supabase and does not exist in CI. Account deletion (T21) removes the row.
+model Profile {
+  /// auth.users.id (the token's `sub`).
+  id        String   @id @db.Uuid
+  fullName  String   @map("full_name")
+  /// E.164, e.g. +84912345678.
+  phone     String
+  isAdmin   Boolean  @default(false) @map("is_admin")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("profiles")
 }
