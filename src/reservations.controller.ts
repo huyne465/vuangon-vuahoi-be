@@ -88,6 +88,7 @@ export class ReservationsController {
           code: newCode(),
           qrToken: newQrToken(),
           idempotencyKey,
+          email: user.email,
         },
         include: withBag,
       });

@@ -5,6 +5,14 @@ export interface Config {
   mediaUrl: string;
   /** Supabase Auth: the `iss` of its access tokens; its signing keys are at `<authIssuer>/.well-known/jwks.json`. */
   authIssuer: string;
+  /** Booking confirmation emails (Resend). Absent unless both RESEND_API_KEY and MAIL_FROM are set. */
+  mail?: MailConfig;
+}
+
+export interface MailConfig {
+  apiKey: string;
+  /** e.g. `Vừa Ngon Vừa Hời <no-reply@vnvh.huybuu.site>` */
+  from: string;
 }
 
 /** Checks the environment at startup so a misconfigured deploy fails before it takes traffic.
@@ -25,5 +33,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseUrl,
     mediaUrl: `${supabaseUrl}/storage/v1/object/public/media`,
     authIssuer: `${supabaseUrl}/auth/v1`,
+    ...(env.RESEND_API_KEY && env.MAIL_FROM ? { mail: { apiKey: env.RESEND_API_KEY, from: env.MAIL_FROM } } : {}),
   };
 }

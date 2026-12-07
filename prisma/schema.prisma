@@ -118,26 +118,32 @@ enum ReservationStatus {
 
 /// Bags held for a buyer, paid at the store on pickup.
 model Reservation {
-  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id                      String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   /// auth.users.id. No foreign key, as for Profile; booking requires a profile row.
-  userId         String            @map("user_id") @db.Uuid
-  listingId      String            @map("listing_id") @db.Uuid
+  userId                  String            @map("user_id") @db.Uuid
+  listingId               String            @map("listing_id") @db.Uuid
   /// The listing's date, copied for the per-day limit.
-  serviceDate    DateTime          @map("service_date") @db.Date
-  quantity       Int
+  serviceDate             DateTime          @map("service_date") @db.Date
+  quantity                Int
   /// Whole VND: the sale price when booked.
-  unitPrice      Int               @map("unit_price")
+  unitPrice               Int               @map("unit_price")
   /// Short code the store types when the QR cannot be scanned.
-  code           String            @unique
+  code                    String            @unique
   /// Secret behind the ticket's QR code.
-  qrToken        String            @unique @map("qr_token")
+  qrToken                 String            @unique @map("qr_token")
   /// Client-chosen, so a retried request returns this reservation instead of booking again.
-  idempotencyKey String            @map("idempotency_key")
-  status         ReservationStatus @default(reserved)
-  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz
-  cancelledAt    DateTime?         @map("cancelled_at") @db.Timestamptz
+  idempotencyKey          String            @map("idempotency_key")
+  status                  ReservationStatus @default(reserved)
+  createdAt               DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  cancelledAt             DateTime?         @map("cancelled_at") @db.Timestamptz
+  /// The buyer's email from the token at booking; null means no confirmation email is sent.
+  email                   String?
+  /// Outbox: set once the confirmation email was accepted by the mail provider.
+  confirmationEmailSentAt DateTime?         @map("confirmation_email_sent_at") @db.Timestamptz
+  /// Failed sends so far; the job gives up after 5.
+  emailAttempts           Int               @default(0) @map("email_attempts")
   // Restrict: a listing with bookings is closed, never deleted.
-  listing        BagListing        @relation(fields: [listingId], references: [id], onDelete: Restrict)
+  listing                 BagListing        @relation(fields: [listingId], references: [id], onDelete: Restrict)
 
   @@unique([userId, idempotencyKey])
   @@index([userId, serviceDate])
