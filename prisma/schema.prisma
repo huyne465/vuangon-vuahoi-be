@@ -115,6 +115,7 @@ model Profile {
 enum ReservationStatus {
   reserved
   cancelled
+  no_show
 }
 
 /// Bags held for a buyer, paid at the store on pickup.

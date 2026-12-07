@@ -9,6 +9,7 @@ import { HealthController } from './health.controller.js';
 import { MeController } from './me.controller.js';
 import { PrismaService } from './prisma.service.js';
 import { mailProvider, ReservationEmailJob } from './reservation-email.js';
+import { HousekeepingJob } from './housekeeping.js';
 import { MyReservationsController, ReservationsController } from './reservations.controller.js';
 import { StoreAccessGuard } from './store-access.js';
 import { StoreController } from './store.controller.js';
@@ -32,6 +33,7 @@ import { StoreController } from './store.controller.js';
     AdminGuard,
     mailProvider,
     ReservationEmailJob,
+    HousekeepingJob,
     { provide: APP_FILTER, useClass: ApiErrorFilter },
   ],
 })
