@@ -85,9 +85,12 @@ describe('housekeeping (e2e)', () => {
     expect(await ticketStatus(c.id)).toBe('cancelled');
     expect(await left(late)).toBe(5); // not restocked
 
-    const again = await job.runBatch();
-    expect(again.noShows).toBe(0);
-    expect(await ticketStatus(a.id)).toBe('no_show');
+    // Run again: our tickets stay as they are. (Not a global count: other e2e files run in parallel on
+    // the same DB and may leave ended tickets of their own for this job.)
+    await job.runBatch();
+    expect([await ticketStatus(a.id), await ticketStatus(b.id), await ticketStatus(c.id)]).toEqual([
+      'no_show', 'reserved', 'cancelled',
+    ]);
   });
 
   it("closes open and paused listings of earlier days, not today's, and is idempotent", async () => {
@@ -102,8 +105,10 @@ describe('housekeeping (e2e)', () => {
     expect([await listingStatus(open), await listingStatus(paused), await listingStatus(today), await listingStatus(closed)]).toEqual([
       'closed', 'closed', 'open', 'closed',
     ]);
-    expect((await job.runBatch()).closed).toBe(0);
-    expect(await listingStatus(today)).toBe('open');
+    await job.runBatch(); // idempotent for our listings (not a global count: other files share the DB)
+    expect([await listingStatus(open), await listingStatus(paused), await listingStatus(today), await listingStatus(closed)]).toEqual([
+      'closed', 'closed', 'open', 'closed',
+    ]);
   });
 
   it('a no_show ticket cannot be cancelled and still counts toward the daily limit', async () => {
