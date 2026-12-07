@@ -22,6 +22,7 @@ import { MyReservationsController, ReservationsController } from './reservations
 import { StoreAccessGuard } from './store-access.js';
 import { StoreController } from './store.controller.js';
 import { TemplatesController } from './templates.controller.js';
+import { ListingsController } from './listings.controller.js';
 import { mediaStorageProvider } from './media-storage.js';
 
 @Module({
@@ -35,6 +36,7 @@ import { mediaStorageProvider } from './media-storage.js';
     MyReservationsController,
     StoreController,
     TemplatesController,
+    ListingsController,
     AdminController,
     SettlementsController,
     PickupsController,
