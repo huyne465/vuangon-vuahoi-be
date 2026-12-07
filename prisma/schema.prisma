@@ -110,9 +110,10 @@ model Profile {
   @@map("profiles")
 }
 
-/// Statuses arrive with the tasks that set them (cancelled in T07, picked_up in T10, ...).
+/// Statuses arrive with the tasks that set them (picked_up in T10, no_show in T15, ...).
 enum ReservationStatus {
   reserved
+  cancelled
 }
 
 /// Bags held for a buyer, paid at the store on pickup.
@@ -134,6 +135,7 @@ model Reservation {
   idempotencyKey String            @map("idempotency_key")
   status         ReservationStatus @default(reserved)
   createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  cancelledAt    DateTime?         @map("cancelled_at") @db.Timestamptz
   // Restrict: a listing with bookings is closed, never deleted.
   listing        BagListing        @relation(fields: [listingId], references: [id], onDelete: Restrict)
 

@@ -36,10 +36,12 @@ export const newQrToken = () => randomBytes(32).toString('base64url');
 export interface ReservationRow {
   id: string;
   code: string;
+  qrToken: string;
   status: string;
   quantity: number;
   unitPrice: number;
   createdAt: Date;
+  cancelledAt: Date | null;
   listing: ListingRow;
 }
 
@@ -48,6 +50,8 @@ export function toReservationDto(r: ReservationRow, mediaUrl: string) {
   return {
     id: r.id,
     code: r.code,
+    /** What the ticket's QR encodes; null once it can no longer be picked up. */
+    qrToken: r.status === 'reserved' ? r.qrToken : null,
     status: r.status,
     quantity: r.quantity,
     /** Whole VND, paid at the store. */
@@ -56,6 +60,7 @@ export function toReservationDto(r: ReservationRow, mediaUrl: string) {
     pickupStart: bag.pickupStart,
     pickupEnd: bag.pickupEnd,
     createdAt: r.createdAt.toISOString(),
+    cancelledAt: r.cancelledAt?.toISOString() ?? null,
     bag: { id: bag.id, name: bag.name, image: bag.image },
     store: bag.store,
   };

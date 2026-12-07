@@ -1,4 +1,4 @@
-// Books against a real Postgres: stock, the daily limit and retries are enforced in the transaction.
+// Books and cancels against a real Postgres: stock, the daily limit and retries are enforced in transactions.
 import { randomUUID } from 'node:crypto';
 import { Test } from '@nestjs/testing';
 import { INestApplication } from '@nestjs/common';
@@ -12,7 +12,7 @@ import { testAuth } from './auth-token.js';
 
 const minutes = (n: number) => new Date(Date.now() + n * 60_000);
 
-describe('POST /reservations (e2e)', () => {
+describe('reservations (e2e)', () => {
   let app: INestApplication;
   let token: (userId: string) => Promise<string>;
   const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
@@ -52,6 +52,12 @@ describe('POST /reservations (e2e)', () => {
     return req.send(body);
   }
 
+  const as = (userId: string) => ({
+    get: (path: string) => request(app.getHttpServer()).get(path).set('Authorization', `Bearer ${tokens.get(userId)}`),
+    cancel: (id: string) =>
+      request(app.getHttpServer()).post(`/me/reservations/${id}/cancel`).set('Authorization', `Bearer ${tokens.get(userId)}`),
+  });
+
   beforeAll(async () => {
     const auth = await testAuth();
     token = auth.token;
@@ -88,7 +94,7 @@ describe('POST /reservations (e2e)', () => {
       store: { name: 'Quán Thử', address: '1 Test' },
     });
     expect(res.body.code).toMatch(/^[2-9A-HJ-NP-Z]{8}$/);
-    expect(res.body).not.toHaveProperty('qrToken');
+    expect(res.body.qrToken).toMatch(/^[\w-]{43}$/); // the ticket's QR, shown right away
     expect(await left(listingId)).toBe(3);
   });
 
@@ -173,5 +179,83 @@ describe('POST /reservations (e2e)', () => {
     await request(app.getHttpServer()).post('/reservations').send({ listingId, quantity: 1 }).expect(401);
 
     expect(await left(listingId)).toBe(5);
+  });
+
+  describe('my tickets', () => {
+    it('lists only my own tickets, latest pickup first', async () => {
+      const [an, binh] = [await user(), await user()];
+      const later = await reserve(an, { listingId: await listing({ start: minutes(180) }), quantity: 1 }).expect(201);
+      const sooner = await reserve(an, { listingId: await listing({ start: minutes(60) }), quantity: 1 }).expect(201);
+      await reserve(binh, { listingId: await listing(), quantity: 1 }).expect(201);
+
+      const res = await as(an).get('/me/reservations').expect(200);
+
+      expect(res.body.items.map((r: { id: string }) => r.id)).toEqual([later.body.id, sooner.body.id]);
+      expect(res.body.items[0]).toMatchObject({ status: 'reserved', bag: { name: expect.any(String) } });
+    });
+
+    it("opens one ticket by id, and never someone else's", async () => {
+      const [an, binh] = [await user(), await user()];
+      const ticket = await reserve(an, { listingId: await listing(), quantity: 2 }).expect(201);
+
+      const mine = await as(an).get(`/me/reservations/${ticket.body.id}`).expect(200);
+      expect(mine.body).toMatchObject({ id: ticket.body.id, code: ticket.body.code, qrToken: ticket.body.qrToken });
+
+      const theirs = await as(binh).get(`/me/reservations/${ticket.body.id}`).expect(404);
+      expect(theirs.body.code).toBe('RESERVATION_NOT_FOUND');
+      await as(an).get('/me/reservations/not-a-uuid').expect(400);
+    });
+  });
+
+  describe('cancelling', () => {
+    it('before pickup starts: the bags go back on sale and the QR stops working', async () => {
+      const [listingId, an] = [await listing(), await user()];
+      const ticket = await reserve(an, { listingId, quantity: 2 }).expect(201);
+
+      const res = await as(an).cancel(ticket.body.id).expect(200);
+
+      expect(res.body).toMatchObject({ status: 'cancelled', qrToken: null });
+      expect(new Date(res.body.cancelledAt).getTime()).toBeGreaterThan(Date.now() - 60_000);
+      expect(await left(listingId)).toBe(5);
+    });
+
+    it('twice, even at once, gives the bags back only once', async () => {
+      const [listingId, an] = [await listing(), await user()];
+      const ticket = await reserve(an, { listingId, quantity: 2 }).expect(201);
+
+      const results = await Promise.all([1, 2, 3].map(() => as(an).cancel(ticket.body.id)));
+
+      expect(results.map((r) => r.status)).toEqual([200, 200, 200]);
+      expect(await left(listingId)).toBe(5);
+    });
+
+    it('is refused once pickup has started', async () => {
+      const [listingId, an] = [await listing(), await user()];
+      const ticket = await reserve(an, { listingId, quantity: 1 }).expect(201);
+      await db.query(`UPDATE bag_listings SET pickup_start = now() - interval '1 minute' WHERE id = $1`, [listingId]);
+
+      const res = await as(an).cancel(ticket.body.id).expect(409);
+
+      expect(res.body.code).toBe('CANCEL_WINDOW_CLOSED');
+      expect(await left(listingId)).toBe(4);
+    });
+
+    it("is refused on someone else's ticket", async () => {
+      const [listingId, an, binh] = [await listing(), await user(), await user()];
+      const ticket = await reserve(an, { listingId, quantity: 1 }).expect(201);
+
+      const res = await as(binh).cancel(ticket.body.id).expect(404);
+
+      expect(res.body.code).toBe('RESERVATION_NOT_FOUND');
+      expect(await left(listingId)).toBe(4);
+    });
+
+    it('frees the daily limit', async () => {
+      const an = await user();
+      const ticket = await reserve(an, { listingId: await listing(), quantity: 3 }).expect(201);
+      await as(an).cancel(ticket.body.id).expect(200);
+
+      await reserve(an, { listingId: await listing(), quantity: 3 }).expect(201);
+    });
   });
 });

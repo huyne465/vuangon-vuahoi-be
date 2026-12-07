@@ -6,10 +6,10 @@ import { CatalogController } from './catalog.controller.js';
 import { HealthController } from './health.controller.js';
 import { MeController } from './me.controller.js';
 import { PrismaService } from './prisma.service.js';
-import { ReservationsController } from './reservations.controller.js';
+import { MyReservationsController, ReservationsController } from './reservations.controller.js';
 
 @Module({
-  controllers: [HealthController, CatalogController, MeController, ReservationsController],
+  controllers: [HealthController, CatalogController, MeController, ReservationsController, MyReservationsController],
   providers: [PrismaService, jwksProvider, AuthGuard, { provide: APP_FILTER, useClass: ApiErrorFilter }],
 })
 export class AppModule {}

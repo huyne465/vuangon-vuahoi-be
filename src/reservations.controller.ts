@@ -1,4 +1,4 @@
-import { Body, Controller, Headers, Post, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, ParseUUIDPipe, Post, Res, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { AuthGuard, CurrentUser, type AuthUser } from './auth.js';
@@ -65,7 +65,7 @@ export class ReservationsController {
       if (!isOnSale(listing, now)) throw new ApiError(409, 'BAG_UNAVAILABLE', 'this bag is paused or no longer taking bookings');
 
       const booked = await tx.reservation.aggregate({
-        where: { userId: user.id, serviceDate: listing.serviceDate },
+        where: { userId: user.id, serviceDate: listing.serviceDate, status: { not: 'cancelled' } },
         _sum: { quantity: true },
       });
       if ((booked._sum.quantity ?? 0) + quantity > MAX_BAGS_PER_DAY)
@@ -96,5 +96,62 @@ export class ReservationsController {
 
     res.status(replayed ? 200 : 201);
     return toReservationDto(reservation, this.mediaUrl);
+  }
+}
+
+/** The signed-in buyer's own tickets. Anyone else's id is simply not found. */
+@Controller('me/reservations')
+@UseGuards(AuthGuard)
+@ApiBearerAuth()
+export class MyReservationsController {
+  private readonly mediaUrl = loadConfig().mediaUrl;
+
+  constructor(private readonly prisma: PrismaService) {}
+
+  /** Latest pickup first. */
+  // ponytail: last 50, no paging; add a cursor when someone has more than 50 tickets worth scrolling back to.
+  @Get()
+  async list(@CurrentUser() user: AuthUser) {
+    const rows = await this.prisma.reservation.findMany({
+      where: { userId: user.id },
+      include: withBag,
+      orderBy: [{ listing: { pickupStart: 'desc' } }, { createdAt: 'desc' }],
+      take: 50,
+    });
+    return { items: rows.map((r) => toReservationDto(r, this.mediaUrl)) };
+  }
+
+  @Get(':id')
+  async one(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    const row = await this.prisma.reservation.findFirst({ where: { id, userId: user.id }, include: withBag });
+    if (!row) throw new ApiError(404, 'RESERVATION_NOT_FOUND', 'no such ticket');
+    return toReservationDto(row, this.mediaUrl);
+  }
+
+  /** Until pickup starts. The bags go back on sale; cancelling again returns the same cancelled ticket. */
+  @Post(':id/cancel')
+  @HttpCode(200)
+  async cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    const now = new Date();
+    const row = await this.prisma.$transaction(async (tx) => {
+      // Only a reserved ticket before pickup flips; concurrent cancels queue on the row and the rest flip nothing,
+      // so the bags go back once.
+      const flipped = await tx.reservation.updateMany({
+        where: { id, userId: user.id, status: 'reserved', listing: { pickupStart: { gt: now } } },
+        data: { status: 'cancelled', cancelledAt: now },
+      });
+      const ticket = await tx.reservation.findFirst({ where: { id, userId: user.id }, include: withBag });
+      if (!ticket) throw new ApiError(404, 'RESERVATION_NOT_FOUND', 'no such ticket');
+      if (flipped.count) {
+        await tx.bagListing.update({
+          where: { id: ticket.listingId },
+          data: { quantityLeft: { increment: ticket.quantity } },
+        });
+      } else if (ticket.status !== 'cancelled') {
+        throw new ApiError(409, 'CANCEL_WINDOW_CLOSED', 'pickup has started; this ticket can no longer be cancelled');
+      }
+      return ticket;
+    });
+    return toReservationDto(row, this.mediaUrl);
   }
 }
