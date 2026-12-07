@@ -1,8 +1,13 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import type { Response } from 'express';
 
-// Codes the app keys its messages on. Feature tasks add their own (STOCK_UNAVAILABLE, ...).
+// Codes the app keys its messages on. Feature tasks add their own.
 export type ErrorCode =
+  | 'PROFILE_REQUIRED'
+  | 'BAG_UNAVAILABLE'
+  | 'STOCK_UNAVAILABLE'
+  | 'DAILY_QUOTA_EXCEEDED'
+  | 'IDEMPOTENCY_CONFLICT'
   | 'BAD_REQUEST'
   | 'UNAUTHENTICATED'
   | 'FORBIDDEN'

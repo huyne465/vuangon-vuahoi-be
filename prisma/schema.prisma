@@ -1,5 +1,5 @@
 // Tables arrive with the tasks that use them, each in its own migration:
-// catalog (T01), profiles (T05); store members (T09) and reservations (T06) next.
+// catalog (T01), profiles (T05), reservations (T06); store members (T09) next.
 
 generator client {
   provider     = "prisma-client"
@@ -88,6 +88,7 @@ model BagListing {
   createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
   updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
   template      BagTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  reservations  Reservation[]
 
   @@unique([templateId, serviceDate])
   @@index([serviceDate, status])
@@ -107,4 +108,36 @@ model Profile {
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("profiles")
+}
+
+/// Statuses arrive with the tasks that set them (cancelled in T07, picked_up in T10, ...).
+enum ReservationStatus {
+  reserved
+}
+
+/// Bags held for a buyer, paid at the store on pickup.
+model Reservation {
+  id             String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// auth.users.id. No foreign key, as for Profile; booking requires a profile row.
+  userId         String            @map("user_id") @db.Uuid
+  listingId      String            @map("listing_id") @db.Uuid
+  /// The listing's date, copied for the per-day limit.
+  serviceDate    DateTime          @map("service_date") @db.Date
+  quantity       Int
+  /// Whole VND: the sale price when booked.
+  unitPrice      Int               @map("unit_price")
+  /// Short code the store types when the QR cannot be scanned.
+  code           String            @unique
+  /// Secret behind the ticket's QR code.
+  qrToken        String            @unique @map("qr_token")
+  /// Client-chosen, so a retried request returns this reservation instead of booking again.
+  idempotencyKey String            @map("idempotency_key")
+  status         ReservationStatus @default(reserved)
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz
+  // Restrict: a listing with bookings is closed, never deleted.
+  listing        BagListing        @relation(fields: [listingId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, idempotencyKey])
+  @@index([userId, serviceDate])
+  @@map("reservations")
 }

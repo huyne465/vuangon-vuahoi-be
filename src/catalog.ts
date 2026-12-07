@@ -4,16 +4,17 @@ import { Category, type ListingStatus } from './generated/prisma/enums.js';
 /** Booking closes this long before pickup starts. */
 export const BOOKING_CUTOFF_MS = 15 * 60_000;
 
+/** Open and before the cutoff, stock aside: booking checks stock separately, atomically. */
+export function isOnSale(listing: { status: ListingStatus; pickupStart: Date }, now: Date): boolean {
+  return listing.status === 'open' && now.getTime() < listing.pickupStart.getTime() - BOOKING_CUTOFF_MS;
+}
+
 /** The one rule for "can this bag still be booked right now". List and detail both use it. */
 export function isBookable(
   listing: { status: ListingStatus; quantityLeft: number; pickupStart: Date },
   now: Date,
 ): boolean {
-  return (
-    listing.status === 'open' &&
-    listing.quantityLeft > 0 &&
-    now.getTime() < listing.pickupStart.getTime() - BOOKING_CUTOFF_MS
-  );
+  return listing.quantityLeft > 0 && isOnSale(listing, now);
 }
 
 export interface BagDto {

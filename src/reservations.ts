@@ -1,0 +1,62 @@
+import { randomBytes } from 'node:crypto';
+import { ApiError } from './common/api-error.js';
+import { toBagDto, type ListingRow } from './catalog.js';
+
+/** Per person, per day (the listing's Vietnam date), across stores. */
+export const MAX_BAGS_PER_DAY = 3;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function parseReservationRequest(body: unknown): { listingId: string; quantity: number } {
+  const { listingId, quantity } = (body ?? {}) as Record<string, unknown>;
+  if (typeof listingId !== 'string' || !UUID.test(listingId)) throw new ApiError(400, 'BAD_REQUEST', 'listingId must be a UUID');
+  if (!Number.isInteger(quantity) || (quantity as number) < 1 || (quantity as number) > MAX_BAGS_PER_DAY)
+    throw new ApiError(400, 'BAD_REQUEST', `quantity must be a whole number from 1 to ${MAX_BAGS_PER_DAY}`);
+  return { listingId, quantity: quantity as number };
+}
+
+/** The app sends a fresh UUID per booking and reuses it when retrying. */
+export function parseIdempotencyKey(header: unknown): string {
+  if (typeof header !== 'string' || !/^[\x21-\x7e]{1,100}$/.test(header))
+    throw new ApiError(400, 'BAD_REQUEST', 'Idempotency-Key header is required (1-100 visible ASCII characters)');
+  return header;
+}
+
+// 32 symbols without 0/O/1/I, so a code read aloud or typed at the counter is unambiguous.
+const CODE_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+// ponytail: random and globally unique (DB constraint); a clash (~1 in 10^12 per pair) fails that booking with a 500.
+// Retry on the unique violation if volume ever makes that plausible.
+export function newCode(): string {
+  return Array.from(randomBytes(8), (b) => CODE_ALPHABET[b & 31]).join('');
+}
+
+export const newQrToken = () => randomBytes(32).toString('base64url');
+
+export interface ReservationRow {
+  id: string;
+  code: string;
+  status: string;
+  quantity: number;
+  unitPrice: number;
+  createdAt: Date;
+  listing: ListingRow;
+}
+
+export function toReservationDto(r: ReservationRow, mediaUrl: string) {
+  const bag = toBagDto(r.listing, mediaUrl);
+  return {
+    id: r.id,
+    code: r.code,
+    status: r.status,
+    quantity: r.quantity,
+    /** Whole VND, paid at the store. */
+    unitPrice: r.unitPrice,
+    totalPrice: r.unitPrice * r.quantity,
+    pickupStart: bag.pickupStart,
+    pickupEnd: bag.pickupEnd,
+    createdAt: r.createdAt.toISOString(),
+    bag: { id: bag.id, name: bag.name, image: bag.image },
+    store: bag.store,
+  };
+}

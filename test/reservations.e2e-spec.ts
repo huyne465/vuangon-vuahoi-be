@@ -1,0 +1,177 @@
+// Books against a real Postgres: stock, the daily limit and retries are enforced in the transaction.
+import { randomUUID } from 'node:crypto';
+import { Test } from '@nestjs/testing';
+import { INestApplication } from '@nestjs/common';
+import pg from 'pg';
+import request from 'supertest';
+import { AppModule } from '../src/app.module.js';
+import { JWKS } from '../src/auth.js';
+import { vnDate } from '../src/common/vn-time.js';
+import { setup } from '../src/setup.js';
+import { testAuth } from './auth-token.js';
+
+const minutes = (n: number) => new Date(Date.now() + n * 60_000);
+
+describe('POST /reservations (e2e)', () => {
+  let app: INestApplication;
+  let token: (userId: string) => Promise<string>;
+  const db = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  const tokens = new Map<string, string>();
+  let storeId: string;
+
+  async function user(withProfile = true) {
+    const id = randomUUID();
+    tokens.set(id, await token(id));
+    if (withProfile) {
+      await db.query(`INSERT INTO profiles (id, full_name, phone, updated_at) VALUES ($1, 'An', '+84912345678', now())`, [id]);
+    }
+    return id;
+  }
+
+  /** A listing of its own (one per template and day), 30.000đ, pickup in 2 hours. */
+  async function listing(fields: { left?: number; status?: string; start?: Date } = {}) {
+    const { rows: [t] } = await db.query(
+      `INSERT INTO bag_templates (store_id, name, original_price, sale_price, updated_at)
+       VALUES ($1, $2, 80000, 30000, now()) RETURNING id`,
+      [storeId, `bag ${randomUUID()}`],
+    );
+    const { rows: [l] } = await db.query(
+      `INSERT INTO bag_listings (template_id, service_date, quantity_total, quantity_left, pickup_start, pickup_end, status, updated_at)
+       VALUES ($1, $2, 5, $3, $4, $4::timestamptz + interval '1 hour', $5, now()) RETURNING id`,
+      [t.id, vnDate(), fields.left ?? 5, fields.start ?? minutes(120), fields.status ?? 'open'],
+    );
+    return l.id as string;
+  }
+
+  const left = async (listingId: string) =>
+    (await db.query('SELECT quantity_left FROM bag_listings WHERE id = $1', [listingId])).rows[0].quantity_left;
+
+  function reserve(userId: string, body: object, key: string | null = randomUUID()) {
+    const req = request(app.getHttpServer()).post('/reservations').set('Authorization', `Bearer ${tokens.get(userId)}`);
+    if (key !== null) req.set('Idempotency-Key', key);
+    return req.send(body);
+  }
+
+  beforeAll(async () => {
+    const auth = await testAuth();
+    token = auth.token;
+    const { rows } = await db.query(
+      `INSERT INTO stores (slug, name, category, address, district, status, updated_at)
+       VALUES ('e2e-reservations', 'Quán Thử', 'bakery', '1 Test', 'Quận 1', 'ACTIVE', now())
+       ON CONFLICT (slug) DO UPDATE SET status = 'ACTIVE' RETURNING id`,
+    );
+    storeId = rows[0].id;
+    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(JWKS).useValue(auth.jwks).compile();
+    app = setup(moduleRef.createNestApplication());
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+    const users = [...tokens.keys()];
+    await db.query('DELETE FROM reservations WHERE user_id = ANY($1)', [users]);
+    await db.query('DELETE FROM profiles WHERE id = ANY($1)', [users]);
+    await db.query(`DELETE FROM stores WHERE slug = 'e2e-reservations'`);
+    await db.end();
+  });
+
+  it('holds the bags and returns the ticket', async () => {
+    const listingId = await listing();
+    const res = await reserve(await user(), { listingId, quantity: 2 }).expect(201);
+
+    expect(res.body).toMatchObject({
+      status: 'reserved',
+      quantity: 2,
+      unitPrice: 30000,
+      totalPrice: 60000,
+      bag: { id: listingId },
+      store: { name: 'Quán Thử', address: '1 Test' },
+    });
+    expect(res.body.code).toMatch(/^[2-9A-HJ-NP-Z]{8}$/);
+    expect(res.body).not.toHaveProperty('qrToken');
+    expect(await left(listingId)).toBe(3);
+  });
+
+  it('asks for a name and phone number first', async () => {
+    const listingId = await listing();
+    const res = await reserve(await user(false), { listingId, quantity: 1 }).expect(409);
+
+    expect(res.body.code).toBe('PROFILE_REQUIRED');
+    expect(await left(listingId)).toBe(5);
+  });
+
+  it('a retry with the same key returns the same ticket and takes no more bags', async () => {
+    const [listingId, an, key] = [await listing(), await user(), randomUUID()];
+    const first = await reserve(an, { listingId, quantity: 1 }, key).expect(201);
+    const retry = await reserve(an, { listingId, quantity: 1 }, key).expect(200);
+
+    expect(retry.body.id).toBe(first.body.id);
+    expect(retry.body.code).toBe(first.body.code);
+    expect(await left(listingId)).toBe(4);
+  });
+
+  it('a double tap (same key, at once) books once', async () => {
+    const [listingId, an, key] = [await listing(), await user(), randomUUID()];
+    const [a, b] = await Promise.all([1, 2].map(() => reserve(an, { listingId, quantity: 1 }, key)));
+
+    expect([a.status, b.status].sort((x, y) => x - y)).toEqual([200, 201]);
+    expect(a.body.id).toBe(b.body.id);
+    expect(await left(listingId)).toBe(4);
+  });
+
+  it('refuses a key reused for a different booking', async () => {
+    const [listingId, an, key] = [await listing(), await user(), randomUUID()];
+    await reserve(an, { listingId, quantity: 1 }, key).expect(201);
+    const res = await reserve(an, { listingId, quantity: 2 }, key).expect(409);
+
+    expect(res.body.code).toBe('IDEMPOTENCY_CONFLICT');
+  });
+
+  it('caps one person at 3 bags a day, across stores', async () => {
+    const an = await user();
+    await reserve(an, { listingId: await listing(), quantity: 2 }).expect(201);
+    const over = await reserve(an, { listingId: await listing(), quantity: 2 }).expect(409);
+    expect(over.body.code).toBe('DAILY_QUOTA_EXCEEDED');
+
+    await reserve(an, { listingId: await listing(), quantity: 1 }).expect(201);
+  });
+
+  it('10 people racing for the last bag: exactly one gets it', async () => {
+    const listingId = await listing({ left: 1 });
+    const people = await Promise.all(Array.from({ length: 10 }, () => user()));
+    const results = await Promise.all(people.map((p) => reserve(p, { listingId, quantity: 1 })));
+
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(new Set(results.filter((r) => r.status !== 201).map((r) => `${r.status} ${r.body.code}`))).toEqual(
+      new Set(['409 STOCK_UNAVAILABLE']),
+    );
+    expect(await left(listingId)).toBe(0);
+  });
+
+  it('refuses more bags than are left', async () => {
+    const listingId = await listing({ left: 2 });
+    const res = await reserve(await user(), { listingId, quantity: 3 }).expect(409);
+
+    expect(res.body.code).toBe('STOCK_UNAVAILABLE');
+    expect(await left(listingId)).toBe(2);
+  });
+
+  it('refuses bags that are paused or past the booking cutoff', async () => {
+    const an = await user();
+    for (const listingId of [await listing({ status: 'paused' }), await listing({ start: minutes(10) })]) {
+      const res = await reserve(an, { listingId, quantity: 1 }).expect(409);
+      expect(res.body.code).toBe('BAG_UNAVAILABLE');
+    }
+  });
+
+  it('rejects a bad request before touching anything', async () => {
+    const [listingId, an] = [await listing(), await user()];
+    await reserve(an, { listingId, quantity: 1 }, null).expect(400); // no Idempotency-Key
+    for (const quantity of [0, 4, 1.5, '1']) await reserve(an, { listingId, quantity }).expect(400);
+    await reserve(an, { listingId: 'not-a-uuid', quantity: 1 }).expect(400);
+    await reserve(an, { listingId: randomUUID(), quantity: 1 }).expect(404);
+    await request(app.getHttpServer()).post('/reservations').send({ listingId, quantity: 1 }).expect(401);
+
+    expect(await left(listingId)).toBe(5);
+  });
+});
