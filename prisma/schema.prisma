@@ -1,0 +1,95 @@
+// Only the tables T01 needs. Profiles, store members and reservations arrive with the
+// tasks that use them (T05, T09, T06), each in its own migration.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Category {
+  bakery
+  dinner
+  vegetarian
+  cafe
+  convenience
+}
+
+enum StoreStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+}
+
+enum ListingStatus {
+  open
+  paused
+  closed
+}
+
+model Store {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug          String        @unique
+  name          String
+  category      Category
+  description   String?
+  address       String
+  district      String?
+  lat           Float?
+  lng           Float?
+  coverPath     String?       @map("cover_path")
+  logoPath      String?       @map("logo_path")
+  status        StoreStatus   @default(DRAFT)
+  /// Platform commission in basis points (1000 = 10%), set per store by admin.
+  commissionBps Int           @default(1000) @map("commission_bps")
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  templates     BagTemplate[]
+
+  @@map("stores")
+}
+
+model BagTemplate {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  storeId       String       @map("store_id") @db.Uuid
+  name          String
+  description   String?
+  allergens     String?
+  /// Whole VND.
+  originalPrice Int          @map("original_price")
+  /// Whole VND.
+  salePrice     Int          @map("sale_price")
+  /// Storage prefix: files are `<imagePath>/{lg,md,sm}.webp` in the media bucket.
+  imagePath     String?      @map("image_path")
+  archived      Boolean      @default(false)
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime     @updatedAt @map("updated_at") @db.Timestamptz
+  store         Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  listings      BagListing[]
+
+  @@unique([storeId, name])
+  @@map("bag_templates")
+}
+
+model BagListing {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  templateId    String        @map("template_id") @db.Uuid
+  /// Vietnam calendar date the bag is sold for.
+  serviceDate   DateTime      @map("service_date") @db.Date
+  quantityTotal Int           @map("quantity_total")
+  quantityLeft  Int           @map("quantity_left")
+  pickupStart   DateTime      @map("pickup_start") @db.Timestamptz
+  pickupEnd     DateTime      @map("pickup_end") @db.Timestamptz
+  status        ListingStatus @default(open)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  template      BagTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@unique([templateId, serviceDate])
+  @@index([serviceDate, status])
+  @@map("bag_listings")
+}
