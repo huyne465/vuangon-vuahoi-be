@@ -1,31 +1,43 @@
 import { loadConfig } from './config.js';
 
 const DB = 'postgresql://postgres:pw@localhost:5432/vnvh';
+const ENV = { DATABASE_URL: DB, SUPABASE_URL: 'https://abc.supabase.co' };
 
 describe('loadConfig', () => {
-  it('reads DATABASE_URL and defaults PORT to 3000', () => {
-    expect(loadConfig({ DATABASE_URL: DB })).toEqual({ port: 3000, databaseUrl: DB });
+  it('reads the environment and defaults PORT to 3000', () => {
+    expect(loadConfig(ENV)).toEqual({
+      port: 3000,
+      databaseUrl: DB,
+      mediaUrl: 'https://abc.supabase.co/storage/v1/object/public/media',
+    });
   });
 
   it('uses the PORT the platform injects', () => {
-    expect(loadConfig({ DATABASE_URL: DB, PORT: '8080' }).port).toBe(8080);
+    expect(loadConfig({ ...ENV, PORT: '8080' }).port).toBe(8080);
   });
 
   it('fails fast when DATABASE_URL is missing or not postgres', () => {
-    expect(() => loadConfig({})).toThrow('DATABASE_URL is not set');
-    expect(() => loadConfig({ DATABASE_URL: 'mysql://x' })).toThrow('DATABASE_URL must start with');
-    expect(() => loadConfig({ DATABASE_URL: `"${DB}"` })).toThrow('DATABASE_URL must start with');
+    expect(() => loadConfig({ ...ENV, DATABASE_URL: undefined })).toThrow('DATABASE_URL is not set');
+    expect(() => loadConfig({ ...ENV, DATABASE_URL: 'mysql://x' })).toThrow('DATABASE_URL must start with');
+    expect(() => loadConfig({ ...ENV, DATABASE_URL: `"${DB}"` })).toThrow('DATABASE_URL must start with');
+  });
+
+  it('needs SUPABASE_URL for image links, tolerating a trailing slash', () => {
+    expect(() => loadConfig({ DATABASE_URL: DB })).toThrow('SUPABASE_URL');
+    expect(loadConfig({ ...ENV, SUPABASE_URL: 'https://abc.supabase.co/' }).mediaUrl).toBe(
+      'https://abc.supabase.co/storage/v1/object/public/media',
+    );
   });
 
   it('rejects a PORT that is not a valid port number', () => {
-    expect(() => loadConfig({ DATABASE_URL: DB, PORT: 'abc' })).toThrow('PORT');
-    expect(() => loadConfig({ DATABASE_URL: DB, PORT: '70000' })).toThrow('PORT');
+    expect(() => loadConfig({ ...ENV, PORT: 'abc' })).toThrow('PORT');
+    expect(() => loadConfig({ ...ENV, PORT: '70000' })).toThrow('PORT');
   });
 
   it('never echoes secret values in its error', () => {
     let message = '';
     try {
-      loadConfig({ DATABASE_URL: 'mysql://user:s3cret@host' });
+      loadConfig({ ...ENV, DATABASE_URL: 'mysql://user:s3cret@host' });
     } catch (e) {
       message = (e as Error).message;
     }
