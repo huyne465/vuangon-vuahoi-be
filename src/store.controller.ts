@@ -1,7 +1,8 @@
-import { Controller, Get, Param, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from './auth.js';
 import { ApiError } from './common/api-error.js';
+import { vnDate } from './common/vn-time.js';
 import { PrismaService } from './prisma.service.js';
 import { StoreAccessGuard, type StoreRequest } from './store-access.js';
 
@@ -26,4 +27,80 @@ export class StoreController {
       role: req.storeRole,
     };
   }
+
+  /**
+   * The store's tickets for one Vietnam service date (default today), with a summary.
+   * ponytail: at most 500 rows and the summary counts those rows; a store with more tickets a day needs a SQL aggregate.
+   */
+  @Get('reservations')
+  async reservations(@Param('storeId') storeId: string, @Query('date') date?: unknown) {
+    const day = date === undefined ? vnDate() : date;
+    if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !vnDateValid(day)) throw new ApiError(400, 'BAD_REQUEST', 'date must be YYYY-MM-DD');
+    const rows = await this.prisma.reservation.findMany({
+      where: { serviceDate: new Date(`${day}T00:00:00Z`), listing: { template: { storeId } } },
+      include: { listing: { include: { template: true } } },
+      orderBy: { createdAt: 'asc' },
+      take: 500,
+    });
+    // No foreign key to profiles; one lookup for all buyers.
+    const profiles = await this.prisma.profile.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.userId))] } } });
+    const byId = new Map(profiles.map((p) => [p.id, p]));
+    const rank = { reserved: 0, picked_up: 1, no_show: 2, cancelled: 3 } as const;
+    const time = (d: Date | null) => d?.getTime() ?? 0;
+    rows.sort(
+      (a, b) =>
+        rank[a.status] - rank[b.status] ||
+        (a.status === 'reserved'
+          ? time(a.listing.pickupStart) - time(b.listing.pickupStart) || time(a.createdAt) - time(b.createdAt)
+          : a.status === 'picked_up'
+            ? time(b.pickedUpAt) - time(a.pickedUpAt)
+            : time(b.createdAt) - time(a.createdAt)),
+    );
+    const summary = {
+      toCollect: { tickets: 0, bags: 0, amountVnd: 0 },
+      pickedUp: { tickets: 0, bags: 0, amountVnd: 0 },
+      noShow: { tickets: 0, bags: 0 },
+      cancelled: { tickets: 0 },
+    };
+    for (const r of rows) {
+      if (r.status === 'reserved') {
+        summary.toCollect.tickets++;
+        summary.toCollect.bags += r.quantity;
+        summary.toCollect.amountVnd += r.quantity * r.unitPrice;
+      } else if (r.status === 'picked_up') {
+        const n = r.pickedUpQuantity ?? r.quantity;
+        summary.pickedUp.tickets++;
+        summary.pickedUp.bags += n;
+        summary.pickedUp.amountVnd += n * r.unitPrice;
+      } else if (r.status === 'no_show') {
+        summary.noShow.tickets++;
+        summary.noShow.bags += r.quantity;
+      } else summary.cancelled.tickets++;
+    }
+    return {
+      date: day,
+      summary,
+      items: rows.map((r) => ({
+        id: r.id,
+        code: r.code,
+        status: r.status,
+        quantity: r.quantity,
+        pickedUpQuantity: r.pickedUpQuantity,
+        unitPrice: r.unitPrice,
+        totalPrice: r.unitPrice * r.quantity,
+        bagName: r.listing.template.name,
+        buyer: { fullName: byId.get(r.userId)?.fullName ?? null, phone: byId.get(r.userId)?.phone ?? null },
+        pickupStart: r.listing.pickupStart.toISOString(),
+        pickupEnd: r.listing.pickupEnd.toISOString(),
+        createdAt: r.createdAt.toISOString(),
+        pickedUpAt: r.pickedUpAt?.toISOString() ?? null,
+        cancelledAt: r.cancelledAt?.toISOString() ?? null,
+      })),
+    };
+  }
+}
+
+/** Rejects 2026-02-31 and the like. */
+function vnDateValid(d: string) {
+  return new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
 }
