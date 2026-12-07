@@ -126,12 +126,12 @@ describe('bag templates (e2e)', () => {
       const res = await request(app.getHttpServer()).put(`${base()}/${t.id}/photo`).set('Authorization', await as(owner))
         .attach('photo', fixture(file), file).expect(200);
 
-      expect([...storage.puts.keys()].map((k) => k.split('/').pop()).sort()).toEqual(['lg.webp', 'md.webp', 'sm.webp']);
+      expect([...storage.puts.keys()].map((k) => k.split('/').pop() ?? '').sort((a, b) => a.localeCompare(b))).toEqual(['lg.webp', 'md.webp', 'sm.webp']);
       const sizes = await Promise.all([...storage.puts.entries()].map(async ([k, b]) => {
         const meta = await sharp(b).metadata();
         return [k.split('/').pop(), meta.format, meta.width, meta.height, meta.exif === undefined];
       }));
-      expect(sizes.sort()).toEqual([
+      expect(sizes.sort((a, b) => String(a[0]).localeCompare(String(b[0])))).toEqual([
         ['lg.webp', 'webp', 1600, 1200, true],
         ['md.webp', 'webp', 800, 600, true],
         ['sm.webp', 'webp', 400, 300, true],
