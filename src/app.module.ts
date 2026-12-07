@@ -11,6 +11,7 @@ import { CatalogController } from './catalog.controller.js';
 import { ConfigController } from './config.controller.js';
 import { HealthController } from './health.controller.js';
 import { MeController } from './me.controller.js';
+import { PaymentsController } from './payments.controller.js';
 import { PickupsController, PickupThrottlerGuard } from './pickups.js';
 import { PrismaService } from './prisma.service.js';
 import { mailProvider, ReservationEmailJob } from './reservation-email.js';
@@ -32,6 +33,7 @@ import { StoreController } from './store.controller.js';
     AdminController,
     SettlementsController,
     PickupsController,
+    PaymentsController,
   ],
   providers: [
     PrismaService,

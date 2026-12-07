@@ -111,7 +111,7 @@ export class PickupsController {
     if (!done.count) {
       if (after.status === 'picked_up') throw new ApiError(409, 'ALREADY_PICKED_UP', 'this ticket was already picked up');
       if (after.status === 'pending_payment') throw new ApiError(409, 'PAYMENT_PENDING', 'the buyer has not paid yet');
-      if (after.status === 'cancelled' || after.status === 'expired') throw new ApiError(409, 'RESERVATION_CANCELLED', 'the buyer cancelled this ticket');
+      if (after.status === 'cancelled' || after.status === 'expired' || after.status === 'refund_due') throw new ApiError(409, 'RESERVATION_CANCELLED', 'the buyer cancelled this ticket');
       throw new ApiError(409, 'PICKUP_WINDOW_CLOSED', 'the pickup window closed more than 30 minutes ago');
     }
     return this.summary(after, now);

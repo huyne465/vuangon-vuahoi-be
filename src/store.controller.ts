@@ -38,11 +38,11 @@ export class StoreController {
     const day = date === undefined ? vnDate() : date;
     if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || !vnDateValid(day)) throw new ApiError(400, 'BAD_REQUEST', 'date must be YYYY-MM-DD');
     const rows = await this.prisma.reservation.findMany({
-      // Unpaid holds are not the store's orders yet, and lapsed holds never were.
+      // Unpaid holds are not the store's orders yet; lapsed holds and late payments being refunded never were.
       where: {
         serviceDate: new Date(`${day}T00:00:00Z`),
         listing: { template: { storeId } },
-        status: { notIn: ['pending_payment', 'expired'] },
+        status: { notIn: ['pending_payment', 'expired', 'refund_due'] },
       },
       include: { listing: { include: { template: true } } },
       orderBy: { createdAt: 'asc' },
@@ -58,6 +58,7 @@ export class StoreController {
       cancelled: 3,
       pending_payment: 4, // filtered out above
       expired: 5, // filtered out above
+      refund_due: 6, // filtered out above
     };
     const time = (d: Date | null) => d?.getTime() ?? 0;
     rows.sort(

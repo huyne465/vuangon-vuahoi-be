@@ -124,6 +124,8 @@ enum ReservationStatus {
   pending_payment
   /// A hold that ran out unpaid; the bags went back on sale.
   expired
+  /// Paid online after the ticket was lost (hold expired or cancelled): the payment must be refunded (T18).
+  refund_due
 }
 
 /// Bags held for a buyer, paid at the store on pickup.
@@ -222,6 +224,8 @@ enum PaymentStatus {
   pending
   succeeded
   failed
+  /// Money received that no ticket can use (paid too late, or a second payment for the same ticket): refund it (T18).
+  refund_due
 }
 
 /// One online payment attempt for a reservation (VNPay).

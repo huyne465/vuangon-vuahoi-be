@@ -11,13 +11,29 @@ describe('loadConfig', () => {
       mediaUrl: 'https://abc.supabase.co/storage/v1/object/public/media',
       authIssuer: 'https://abc.supabase.co/auth/v1',
       paymentsMode: 'off',
+      apiPublicUrl: 'https://api.vnvh.huybuu.site',
     });
   });
 
   it('accepts PAYMENTS_MODE off or sandbox and rejects anything else', () => {
-    expect(loadConfig({ ...ENV, PAYMENTS_MODE: 'sandbox' }).paymentsMode).toBe('sandbox');
+    const VNP = { VNP_TMN_CODE: 'TESTTMN1', VNP_HASH_SECRET: 'TESTSECRET' };
+    expect(loadConfig({ ...ENV, ...VNP, PAYMENTS_MODE: 'sandbox' }).paymentsMode).toBe('sandbox');
     expect(loadConfig({ ...ENV, PAYMENTS_MODE: 'off' }).paymentsMode).toBe('off');
     for (const bad of ['', 'Sandbox', 'on', 'live', 'sandbox ']) expect(() => loadConfig({ ...ENV, PAYMENTS_MODE: bad })).toThrow(/PAYMENTS_MODE/);
+  });
+
+  it('sandbox payments need VNPay credentials; off ignores them', () => {
+    expect(() => loadConfig({ ...ENV, PAYMENTS_MODE: 'sandbox' })).toThrow(/VNP_TMN_CODE.*VNP_HASH_SECRET/);
+    expect(() => loadConfig({ ...ENV, PAYMENTS_MODE: 'sandbox', VNP_TMN_CODE: 'T' })).toThrow(/VNP_HASH_SECRET/);
+    const cfg = loadConfig({ ...ENV, PAYMENTS_MODE: 'sandbox', VNP_TMN_CODE: 'TESTTMN1', VNP_HASH_SECRET: 'S3CRET' });
+    expect(cfg.vnpay).toEqual({ tmnCode: 'TESTTMN1', hashSecret: 'S3CRET', url: 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html' });
+    expect(loadConfig({ ...ENV, VNP_TMN_CODE: 'TESTTMN1', VNP_HASH_SECRET: 'S3CRET' }).vnpay).toBeUndefined();
+  });
+
+  it('builds the public API URL from API_PUBLIC_URL, defaulting to staging', () => {
+    expect(loadConfig(ENV).apiPublicUrl).toBe('https://api.vnvh.huybuu.site');
+    expect(loadConfig({ ...ENV, API_PUBLIC_URL: 'https://api.example.com/' }).apiPublicUrl).toBe('https://api.example.com');
+    expect(() => loadConfig({ ...ENV, API_PUBLIC_URL: 'ftp://x' })).toThrow(/API_PUBLIC_URL/);
   });
 
   it('enables account deletion only when SUPABASE_SECRET_KEY is set', () => {

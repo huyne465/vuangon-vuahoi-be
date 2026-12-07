@@ -11,6 +11,17 @@ export interface Config {
   authAdmin?: { url: string; secretKey: string };
   /** `off` (default): pay at the store. `sandbox`: bookings are held pending online payment. */
   paymentsMode: PaymentsMode;
+  /** VNPay merchant credentials; required (and present) when `paymentsMode` is `sandbox`. */
+  vnpay?: VnpayConfig;
+  /** This API's public base URL (VNPay's return URL is built from it). */
+  apiPublicUrl: string;
+}
+
+export interface VnpayConfig {
+  tmnCode: string;
+  hashSecret: string;
+  /** Payment page, e.g. https://sandbox.vnpayment.vn/paymentv2/vpcpay.html */
+  url: string;
 }
 
 export type PaymentsMode = 'off' | 'sandbox';
@@ -36,6 +47,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   // A typo here must not silently change how money works.
   const paymentsMode = env.PAYMENTS_MODE ?? 'off';
   if (paymentsMode !== 'off' && paymentsMode !== 'sandbox') errors.push("PAYMENTS_MODE must be 'off' or 'sandbox'");
+  // Online payments on without merchant credentials is a misconfiguration, not a reason to fall back silently.
+  if (paymentsMode === 'sandbox') {
+    if (!env.VNP_TMN_CODE) errors.push('VNP_TMN_CODE is required when PAYMENTS_MODE=sandbox');
+    if (!env.VNP_HASH_SECRET) errors.push('VNP_HASH_SECRET is required when PAYMENTS_MODE=sandbox');
+  }
+  const apiPublicUrl = (env.API_PUBLIC_URL ?? 'https://api.vnvh.huybuu.site').replace(/\/+$/, '');
+  if (!/^https?:\/\/[^\s"']+$/.test(apiPublicUrl)) errors.push('API_PUBLIC_URL must be an https:// URL');
   if (errors.length) throw new Error(`invalid environment: ${errors.join('; ')}`);
   return {
     port,
@@ -43,6 +61,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     mediaUrl: `${supabaseUrl}/storage/v1/object/public/media`,
     authIssuer: `${supabaseUrl}/auth/v1`,
     paymentsMode: paymentsMode as PaymentsMode,
+    apiPublicUrl,
+    ...(paymentsMode === 'sandbox' && env.VNP_TMN_CODE && env.VNP_HASH_SECRET
+      ? {
+          vnpay: {
+            tmnCode: env.VNP_TMN_CODE,
+            hashSecret: env.VNP_HASH_SECRET,
+            url: env.VNP_URL ?? 'https://sandbox.vnpayment.vn/paymentv2/vpcpay.html',
+          },
+        }
+      : {}),
     ...(env.SUPABASE_SECRET_KEY ? { authAdmin: { url: supabaseUrl, secretKey: env.SUPABASE_SECRET_KEY } } : {}),
     ...(env.RESEND_API_KEY && env.MAIL_FROM ? { mail: { apiKey: env.RESEND_API_KEY, from: env.MAIL_FROM } } : {}),
   };

@@ -30,6 +30,9 @@ describe('payments (e2e)', () => {
     const before = process.env.PAYMENTS_MODE;
     if (mode === undefined) delete process.env.PAYMENTS_MODE;
     else process.env.PAYMENTS_MODE = mode;
+    // Sandbox needs merchant credentials to start (test values; nothing calls VNPay).
+    process.env.VNP_TMN_CODE ??= 'TESTTMN1';
+    process.env.VNP_HASH_SECRET ??= 'TESTSECRET';
     try {
       const ref = await Test.createTestingModule({ imports: [AppModule] }).overrideProvider(JWKS).useValue(jwks).compile();
       const app = setup(ref.createNestApplication());
