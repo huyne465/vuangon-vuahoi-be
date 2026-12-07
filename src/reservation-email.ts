@@ -119,7 +119,7 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
               <span style="display:inline-block;padding-left:8px;font-family:'SF Mono',Menlo,Consolas,'Courier New',monospace;font-size:32px;line-height:1;font-weight:700;letter-spacing:8px;color:#C3441B;">${esc(code)}</span>
             </div>
             <p style="margin:24px 0 0;font-size:15px;line-height:1.6;color:#182420;">${how}</p>
-            <p style="margin:12px 0 0;font-size:14px;line-height:1.6;color:#54625E;">Bạn có thể huỷ vé trong app đến ${esc(deadline)}.</p>
+            <p style="margin:12px 0 0;font-size:14px;line-height:1.6;color:#54625E;">Bạn có thể hủy vé trong app đến ${esc(deadline)}.</p>
           </td>
         </tr>
         <tr>
@@ -143,7 +143,7 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
     '',
     `Mã dự phòng: ${code}`,
     how,
-    `Bạn có thể huỷ vé trong app đến ${deadline}.`,
+    `Bạn có thể hủy vé trong app đến ${deadline}.`,
   ].join('\n');
 
   return { subject, html, text };
@@ -196,6 +196,8 @@ export class ReservationEmailJob implements OnModuleInit {
             SELECT id FROM reservations
             WHERE status = 'reserved' AND confirmation_email_sent_at IS NULL AND email IS NOT NULL
               AND email_attempts < ${MAX_EMAIL_ATTEMPTS} AND id <> ALL(${handled}::uuid[])
+              -- Too late to be useful once pickup is over (e.g. mail switched on after a backlog built up).
+              AND EXISTS (SELECT 1 FROM bag_listings l WHERE l.id = reservations.listing_id AND l.pickup_end > now())
             ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`;
           if (!row) return null;
           const r = await tx.reservation.findUniqueOrThrow({
@@ -207,7 +209,7 @@ export class ReservationEmailJob implements OnModuleInit {
             name: profile?.fullName ?? '',
             bagName: r.listing.template.name,
             storeName: r.listing.template.store.name,
-            address: r.listing.template.store.address,
+            address: [r.listing.template.store.address, r.listing.template.store.district].filter(Boolean).join(', '),
             pickupStart: r.listing.pickupStart,
             pickupEnd: r.listing.pickupEnd,
             quantity: r.quantity,

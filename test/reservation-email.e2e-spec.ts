@@ -31,16 +31,17 @@ describe('reservation confirmation email (e2e)', () => {
   const users: string[] = [];
   let storeId: string;
   let listingId: string;
+  let endedListingId: string;
 
   /** A reserved ticket with its own buyer; `email` null means no address was known. */
-  async function ticket(email: string | null = `${randomUUID()}@example.com`, status = 'reserved') {
+  async function ticket(email: string | null = `${randomUUID()}@example.com`, status = 'reserved', listing = listingId) {
     const userId = randomUUID();
     users.push(userId);
     await db.query(`INSERT INTO profiles (id, full_name, phone, updated_at) VALUES ($1, 'Lan', '+84912345678', now())`, [userId]);
     const { rows } = await db.query(
       `INSERT INTO reservations (user_id, listing_id, service_date, quantity, unit_price, code, qr_token, idempotency_key, status, email)
        VALUES ($1, $2, $3, 1, 30000, $4, $5, $5, $6, $7) RETURNING id`,
-      [userId, listingId, vnDate(), randomUUID().slice(0, 8).toUpperCase(), randomUUID(), status, email],
+      [userId, listing, vnDate(), randomUUID().slice(0, 8).toUpperCase(), randomUUID(), status, email],
     );
     return { id: rows[0].id as string, email };
   }
@@ -65,6 +66,16 @@ describe('reservation confirmation email (e2e)', () => {
       [t.id, vnDate()],
     );
     listingId = l.id;
+    const { rows: [t2] } = await db.query(
+      `INSERT INTO bag_templates (store_id, name, original_price, sale_price, updated_at) VALUES ($1, 'Túi hôm qua', 80000, 30000, now()) RETURNING id`,
+      [storeId],
+    );
+    const { rows: [ended] } = await db.query(
+      `INSERT INTO bag_listings (template_id, service_date, quantity_total, quantity_left, pickup_start, pickup_end, updated_at)
+       VALUES ($1, $2, 50, 50, now() - interval '3 hours', now() - interval '1 hour', now()) RETURNING id`,
+      [t2.id, vnDate()],
+    );
+    endedListingId = ended.id;
   });
 
   beforeEach(async () => {
@@ -126,6 +137,13 @@ describe('reservation confirmation email (e2e)', () => {
     expect(sentTo(cancelled.email)).toHaveLength(0);
     expect((await row(anon.id)).n).toBe(0);
     expect(fake.sent.filter((m) => m.idempotencyKey.endsWith(anon.id))).toHaveLength(0);
+  });
+
+  it('never sends a confirmation once the pickup window is over (e.g. mail was switched on later)', async () => {
+    const late = await ticket(undefined, 'reserved', endedListingId);
+    await job.runBatch();
+    expect(sentTo(late.email)).toHaveLength(0);
+    expect(await row(late.id)).toMatchObject({ at: null, n: 0 });
   });
 
   it('two runs at once send each ticket once', async () => {
