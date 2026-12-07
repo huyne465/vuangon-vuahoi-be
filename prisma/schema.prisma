@@ -50,6 +50,7 @@ model Store {
   updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
   templates     BagTemplate[]
   members       StoreMember[]
+  settlements   StoreSettlement[]
 
   @@map("stores")
 }
@@ -151,6 +152,9 @@ model Reservation {
   pickedUpBy              String?           @map("picked_up_by") @db.Uuid
   /// Bags actually handed over (1 to quantity); the rest are not restocked.
   pickedUpQuantity        Int?              @map("picked_up_quantity")
+  /// The settlement that counted this ticket; a ticket belongs to at most one.
+  settlementId            String?           @map("settlement_id") @db.Uuid
+  settlement              StoreSettlement?  @relation(fields: [settlementId], references: [id], onDelete: Restrict)
   // Restrict: a listing with bookings is closed, never deleted.
   listing                 BagListing        @relation(fields: [listingId], references: [id], onDelete: Restrict)
 
@@ -176,4 +180,30 @@ model StoreMember {
   @@id([storeId, userId])
   @@index([userId])
   @@map("store_members")
+}
+
+/// Periodic reconciliation of one store: the commission the platform is owed on what the store collected in cash.
+model StoreSettlement {
+  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  storeId       String        @map("store_id") @db.Uuid
+  /// Vietnam service dates, inclusive.
+  periodFrom    DateTime      @map("period_from") @db.Date
+  periodTo      DateTime      @map("period_to") @db.Date
+  tickets       Int
+  bags          Int
+  /// Whole VND: sum of unit price x picked-up quantity.
+  collectedVnd  Int           @map("collected_vnd")
+  /// Copied from the store when settled.
+  commissionBps Int           @map("commission_bps")
+  /// Whole VND, rounded once on the total.
+  commissionVnd Int           @map("commission_vnd")
+  note          String?
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
+  /// auth.users.id of the admin.
+  createdBy     String        @map("created_by") @db.Uuid
+  store         Store         @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  reservations  Reservation[]
+
+  @@index([storeId, createdAt])
+  @@map("store_settlements")
 }

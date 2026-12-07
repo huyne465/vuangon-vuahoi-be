@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { ScheduleModule } from '@nestjs/schedule';
 import { AdminController, AdminGuard } from './admin.controller.js';
+import { SettlementsController } from './settlements.controller.js';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthGuard, jwksProvider } from './auth.js';
 import { ApiErrorFilter } from './common/api-error.js';
@@ -26,6 +27,7 @@ import { StoreController } from './store.controller.js';
     MyReservationsController,
     StoreController,
     AdminController,
+    SettlementsController,
     PickupsController,
   ],
   providers: [

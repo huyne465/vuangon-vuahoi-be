@@ -19,6 +19,7 @@ export type ErrorCode =
   | 'MFA_REQUIRED'
   | 'STORE_SLUG_CONFLICT'
   | 'USER_NOT_FOUND'
+  | 'NOTHING_TO_SETTLE'
   | 'NOT_FOUND'
   | 'PAYLOAD_TOO_LARGE'
   | 'RATE_LIMITED'
