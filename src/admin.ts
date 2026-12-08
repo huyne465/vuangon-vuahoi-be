@@ -26,13 +26,13 @@ function optText(v: unknown, name: string, max: number): string | null {
   return v.trim() || null;
 }
 
-function coord(v: unknown, name: string, limit: number): number | null {
+export function coord(v: unknown, name: string, limit: number): number | null {
   if (v === null) return null;
   if (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > limit) throw bad(`${name} must be a number within ±${limit} or null`);
   return v;
 }
 
-function bps(v: unknown): number {
+export function bps(v: unknown): number {
   if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 10_000) throw bad('commissionBps must be a whole number from 0 to 10000');
   return v as number;
 }
@@ -122,7 +122,7 @@ export function parseDate(v: unknown, name = 'date'): string | undefined {
 // The cursor is the last row's created_at (as Postgres prints it, microseconds intact) and id, base64url-encoded.
 export const encodeCursor = (at: string, id: string) => Buffer.from(JSON.stringify([at, id])).toString('base64url');
 
-function decodeCursor(v: string): { at: string; id: string } {
+export function decodeCursor(v: string): { at: string; id: string } {
   try {
     const [at, id] = JSON.parse(Buffer.from(v, 'base64url').toString()) as unknown[];
     if (typeof at === 'string' && typeof id === 'string' && UUID.test(id) && !Number.isNaN(Date.parse(at))) return { at, id };

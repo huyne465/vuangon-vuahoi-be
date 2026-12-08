@@ -32,8 +32,8 @@ enum ListingStatus {
 }
 
 model Store {
-  id            String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  slug          String        @unique
+  id            String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  slug          String             @unique
   name          String
   category      Category
   description   String?
@@ -41,18 +41,19 @@ model Store {
   district      String?
   lat           Float?
   lng           Float?
-  coverPath     String?       @map("cover_path")
-  logoPath      String?       @map("logo_path")
-  status        StoreStatus   @default(DRAFT)
+  coverPath     String?            @map("cover_path")
+  logoPath      String?            @map("logo_path")
+  status        StoreStatus        @default(DRAFT)
   /// Platform commission in basis points (1000 = 10%), set per store by admin.
-  commissionBps Int           @default(1000) @map("commission_bps")
-  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz
-  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz
+  commissionBps Int                @default(1000) @map("commission_bps")
+  createdAt     DateTime           @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime           @updatedAt @map("updated_at") @db.Timestamptz
   templates     BagTemplate[]
   members       StoreMember[]
   settlements   StoreSettlement[]
   ledgerEntries LedgerEntry[]
   payouts       Payout[]
+  applications  StoreApplication[]
 
   @@map("stores")
 }
@@ -339,4 +340,31 @@ model ReservationIssue {
 
   @@index([status, createdAt])
   @@map("reservation_issues")
+}
+
+/// A shop owner's request to sell on the platform; an admin approves it into a Store. Private photos live in the `store-applications` bucket.
+model StoreApplication {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// auth.users.id of the applicant (no foreign key, as for Reservation).
+  userId         String    @map("user_id") @db.Uuid
+  applicantEmail String?   @map("applicant_email")
+  /// 'pending' | 'approved' | 'rejected' (CHECK). At most one pending per user (partial unique index in the migration).
+  status         String    @default("pending")
+  name           String
+  category       Category
+  address        String
+  district       String?
+  phone          String
+  description    String?
+  taxCode        String    @map("tax_code")
+  /// Keys in the private `store-applications` bucket, 1 to 3.
+  photoPaths     String[]  @map("photo_paths")
+  adminNote      String?   @map("admin_note")
+  storeId        String?   @map("store_id") @db.Uuid
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  reviewedAt     DateTime? @map("reviewed_at") @db.Timestamptz
+  store          Store?    @relation(fields: [storeId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@map("store_applications")
 }

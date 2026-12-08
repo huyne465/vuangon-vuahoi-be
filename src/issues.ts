@@ -23,7 +23,11 @@ export interface IssueStorage {
  */
 export class SupabaseIssueStorage implements IssueStorage {
   private bucketReady: Promise<void> | null = null;
-  constructor(private readonly cfg: { url: string; secretKey: string }) {}
+  constructor(
+    protected readonly cfg: { url: string; secretKey: string },
+    protected readonly bucket: string = ISSUE_BUCKET,
+    private readonly signedSeconds: number = SIGNED_URL_SECONDS,
+  ) {}
 
   private get headers() {
     return { apikey: this.cfg.secretKey }; // sb_secret_ keys go on `apikey` only
@@ -34,7 +38,7 @@ export class SupabaseIssueStorage implements IssueStorage {
       const res = await fetch(`${this.cfg.url}/storage/v1/bucket`, {
         method: 'POST',
         headers: { ...this.headers, 'content-type': 'application/json' },
-        body: JSON.stringify({ id: ISSUE_BUCKET, name: ISSUE_BUCKET, public: false, file_size_limit: 5 * 1024 * 1024, allowed_mime_types: ['image/webp'] }),
+        body: JSON.stringify({ id: this.bucket, name: this.bucket, public: false, file_size_limit: 5 * 1024 * 1024, allowed_mime_types: ['image/webp'] }),
         signal: AbortSignal.timeout(20_000),
       });
       if (!res.ok && !(await res.text()).includes('already exists')) throw new Error(`create bucket responded ${res.status}`);
@@ -47,7 +51,7 @@ export class SupabaseIssueStorage implements IssueStorage {
 
   async put(key: string, body: Buffer): Promise<void> {
     await this.ensureBucket();
-    const res = await fetch(`${this.cfg.url}/storage/v1/object/${ISSUE_BUCKET}/${key}`, {
+    const res = await fetch(`${this.cfg.url}/storage/v1/object/${this.bucket}/${key}`, {
       method: 'POST',
       headers: { ...this.headers, 'content-type': 'image/webp' },
       body: new Uint8Array(body),
@@ -57,10 +61,10 @@ export class SupabaseIssueStorage implements IssueStorage {
   }
 
   async signedUrl(key: string): Promise<string | null> {
-    const res = await fetch(`${this.cfg.url}/storage/v1/object/sign/${ISSUE_BUCKET}/${key}`, {
+    const res = await fetch(`${this.cfg.url}/storage/v1/object/sign/${this.bucket}/${key}`, {
       method: 'POST',
       headers: { ...this.headers, 'content-type': 'application/json' },
-      body: JSON.stringify({ expiresIn: SIGNED_URL_SECONDS }),
+      body: JSON.stringify({ expiresIn: this.signedSeconds }),
       signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) return null;

@@ -15,6 +15,8 @@ export interface Config {
   vnpay?: VnpayConfig;
   /** This API's public base URL (VNPay's return URL is built from it). */
   apiPublicUrl: string;
+  /** Browser origins allowed by CORS (the web admin). */
+  corsOrigins: string[];
 }
 
 export interface VnpayConfig {
@@ -64,6 +66,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     authIssuer: `${supabaseUrl}/auth/v1`,
     paymentsMode: paymentsMode as PaymentsMode,
     apiPublicUrl,
+    corsOrigins: (env.CORS_ORIGINS ?? 'https://vnvh.huybuu.site,http://localhost:3000,http://localhost:8080').split(',').map((o) => o.trim()).filter(Boolean),
     ...(paymentsMode === 'sandbox' && env.VNP_TMN_CODE && env.VNP_HASH_SECRET
       ? {
           vnpay: {

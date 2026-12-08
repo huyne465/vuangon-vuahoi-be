@@ -25,6 +25,8 @@ import { TemplatesController } from './templates.controller.js';
 import { ListingsController } from './listings.controller.js';
 import { issueStorageProvider } from './issues.js';
 import { IssuesController, AdminIssuesController } from './issues.controller.js';
+import { applicationStorageProvider } from './store-applications.js';
+import { AdminStoreApplicationsController, StoreApplicationsController } from './store-applications.controller.js';
 import { mediaStorageProvider } from './media-storage.js';
 
 @Module({
@@ -38,6 +40,8 @@ import { mediaStorageProvider } from './media-storage.js';
     MyReservationsController,
     IssuesController,
     AdminIssuesController,
+    StoreApplicationsController,
+    AdminStoreApplicationsController,
     StoreController,
     TemplatesController,
     ListingsController,
@@ -55,6 +59,7 @@ import { mediaStorageProvider } from './media-storage.js';
     StoreAccessGuard,
     mediaStorageProvider,
     issueStorageProvider,
+    applicationStorageProvider,
     AdminGuard,
     PickupThrottlerGuard,
     mailProvider,

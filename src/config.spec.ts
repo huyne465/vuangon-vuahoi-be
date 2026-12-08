@@ -12,7 +12,12 @@ describe('loadConfig', () => {
       authIssuer: 'https://abc.supabase.co/auth/v1',
       paymentsMode: 'off',
       apiPublicUrl: 'https://api.vnvh.huybuu.site',
+      corsOrigins: ['https://vnvh.huybuu.site', 'http://localhost:3000', 'http://localhost:8080'],
     });
+  });
+
+  it('reads CORS_ORIGINS as a comma-separated list', () => {
+    expect(loadConfig({ ...ENV, CORS_ORIGINS: 'https://a.test, https://b.test,' }).corsOrigins).toEqual(['https://a.test', 'https://b.test']);
   });
 
   it('accepts PAYMENTS_MODE off or sandbox and rejects anything else', () => {
