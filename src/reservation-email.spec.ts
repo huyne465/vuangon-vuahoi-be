@@ -20,9 +20,17 @@ describe('renderConfirmation', () => {
       for (const s of ['Lan', 'Túi bánh mì', 'Tiệm A', '12 Lê Lợi, Quận 1', '19:00–21:00, 08/12', '58.000đ', '7K3M 9QXP', 'Vé của tôi'])
         expect(body).toContain(s);
     }
-    expect(text).toContain('không thể hủy');
+    expect(text).toContain('Trả tiền mặt tại quầy: 58.000đ');
+    expect(text).toContain('hủy vé trong app');
     expect(html).not.toContain('href');
     expect(html).toContain('color-scheme');
+  });
+
+  it('says already paid for an online ticket', () => {
+    const { html, text } = renderConfirmation({ ...base, paymentMethod: 'online' });
+    for (const body of [html, text]) expect(body).toContain('Đã thanh toán online');
+    expect(text).not.toContain('Trả tiền mặt');
+    expect(text).toContain('không thể hủy');
   });
 
   it('shows both dates when pickup crosses VN midnight', () => {

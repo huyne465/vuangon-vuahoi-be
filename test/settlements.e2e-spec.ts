@@ -48,7 +48,7 @@ describe('settlements (e2e)', () => {
 
   type Store = Awaited<ReturnType<typeof makeStore>>;
 
-  async function ticket(s: Store, date: string, status: string, qty: number, price: number, picked: number | null = null) {
+  async function ticket(s: Store, date: string, status: string, qty: number, price: number, picked: number | null = null, method = 'cash') {
     let listing = s.listings.get(date);
     if (!listing) {
       const { rows: [l] } = await db.query(
@@ -61,9 +61,9 @@ describe('settlements (e2e)', () => {
     }
     const code = `S${run.toUpperCase()}${String(++n).padStart(3, '0')}`;
     await db.query(
-      `INSERT INTO reservations (user_id, listing_id, service_date, quantity, unit_price, code, qr_token, idempotency_key, status, picked_up_at, picked_up_quantity)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8::"ReservationStatus", $9, $10)`,
-      [buyer, listing, date, qty, price, code, randomUUID(), status, picked ? new Date() : null, picked],
+      `INSERT INTO reservations (user_id, listing_id, service_date, quantity, unit_price, code, qr_token, idempotency_key, status, picked_up_at, picked_up_quantity, payment_method)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8::"ReservationStatus", $9, $10, $11)`,
+      [buyer, listing, date, qty, price, code, randomUUID(), status, picked ? new Date() : null, picked, method],
     );
     return code;
   }
@@ -123,6 +123,17 @@ describe('settlements (e2e)', () => {
       noShows: { tickets: 1, bags: 2 },
     });
     expect(await recon(s.id, '2098-06-01', '2098-06-30')).toEqual([]);
+  });
+
+  it('counts only cash tickets: online-paid pickups are neither reconciled nor settled', async () => {
+    const s = await makeStore('cashonly', 1000);
+    await ticket(s, IN, 'picked_up', 1, 5000, 1); // cash
+    await ticket(s, IN, 'picked_up', 2, 5000, 2, 'online');
+    await ticket(s, IN2, 'no_show', 1, 5000, null, 'online');
+    const [row] = await recon(s.id);
+    expect(row).toMatchObject({ pickedUp: { tickets: 1, bags: 1, collectedVnd: 5000 }, unsettled: { collectedVnd: 5000, commissionVnd: 500 }, noShows: { tickets: 0 } });
+    const res = await settle(s.id);
+    expect([res.status, res.body.collectedVnd, res.body.tickets]).toEqual([201, 5000, 1]);
   });
 
   it('settles only unsettled picked-up tickets in range, once', async () => {

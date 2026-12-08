@@ -10,12 +10,16 @@ export const HOLD_MINUTES = 5;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export function parseReservationRequest(body: unknown): { listingId: string; quantity: number } {
-  const { listingId, quantity } = (body ?? {}) as Record<string, unknown>;
+export type PaymentMethod = 'online' | 'cash';
+
+export function parseReservationRequest(body: unknown): { listingId: string; quantity: number; paymentMethod?: PaymentMethod } {
+  const { listingId, quantity, paymentMethod } = (body ?? {}) as Record<string, unknown>;
   if (typeof listingId !== 'string' || !UUID.test(listingId)) throw new ApiError(400, 'BAD_REQUEST', 'listingId must be a UUID');
   if (!Number.isInteger(quantity) || (quantity as number) < 1 || (quantity as number) > MAX_BAGS_PER_BOOKING)
     throw new ApiError(400, 'BAD_REQUEST', `quantity must be a whole number from 1 to ${MAX_BAGS_PER_BOOKING}`);
-  return { listingId, quantity: quantity as number };
+  if (paymentMethod !== undefined && paymentMethod !== 'online' && paymentMethod !== 'cash')
+    throw new ApiError(400, 'BAD_REQUEST', "paymentMethod must be 'online' or 'cash'");
+  return { listingId, quantity: quantity as number, paymentMethod };
 }
 
 /** The app sends a fresh UUID per booking and reuses it when retrying. */
@@ -50,6 +54,7 @@ export interface ReservationRow {
   pickedUpAt: Date | null;
   pickedUpQuantity: number | null;
   holdExpiresAt: Date | null;
+  paymentMethod: string;
   /** Include `issue` in the query so lists need no extra round trips. */
   issue?: { status: string; adminNote: string | null } | null;
   listing: ListingRow;
@@ -64,6 +69,8 @@ export function toReservationDto(r: ReservationRow, mediaUrl: string) {
     qrToken: r.status === 'reserved' ? r.qrToken : null,
     status: r.status,
     quantity: r.quantity,
+    /** `online` (VNPay) | `cash` (paid at the counter). */
+    paymentMethod: r.paymentMethod,
     /** Whole VND, paid at the store. */
     unitPrice: r.unitPrice,
     totalPrice: r.unitPrice * r.quantity,

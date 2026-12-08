@@ -13,6 +13,8 @@ export interface ConfirmationData {
   quantity: number;
   totalVnd: number;
   code: string;
+  /** Default `cash` (pay at the counter). */
+  paymentMethod?: 'online' | 'cash';
 }
 
 export interface Mail {
@@ -79,6 +81,11 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
   const how = 'Mở app Vừa Ngon Vừa Hời → Vé của tôi để lấy mã QR';
   const subject = `Đã giữ túi: ${d.bagName} lúc ${hm(d.pickupStart)}`;
   const total = vnd(d.totalVnd);
+  const online = d.paymentMethod === 'online';
+  const payLine = online ? 'Bạn đã thanh toán online, không cần trả thêm khi nhận.' : 'Bạn thanh toán trực tiếp tại cửa hàng khi nhận.';
+  const payLabel = online ? 'Thanh toán' : 'Trả tiền mặt tại quầy';
+  const payValue = online ? 'Đã thanh toán online' : total;
+  const cancelLine = online ? 'Vé đã thanh toán online không thể hủy.' : 'Bạn có thể hủy vé trong app đến giờ bắt đầu nhận.';
 
   const row = (label: string, value: string) =>
     `<tr><td style="padding:6px 0;font-size:14px;line-height:1.5;color:#54625E;width:38%;vertical-align:top;">${label}</td><td style="padding:6px 0;font-size:15px;line-height:1.5;color:#182420;font-weight:600;vertical-align:top;">${esc(value)}</td></tr>`;
@@ -105,20 +112,20 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
         <tr>
           <td style="background:#FFFFFF;border:1px solid #E8E8E8;border-top:0;border-radius:0 0 16px 16px;padding:32px 28px;">
             <h1 style="margin:0 0 8px;${head}font-size:24px;line-height:1.3;font-weight:700;color:#182420;">Đã giữ túi cho bạn</h1>
-            <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#54625E;">Chào ${esc(d.name)}, túi của bạn đã được giữ. Bạn thanh toán trực tiếp tại cửa hàng khi nhận.</p>
+            <p style="margin:0 0 20px;font-size:15px;line-height:1.6;color:#54625E;">Chào ${esc(d.name)}, túi của bạn đã được giữ. ${payLine}</p>
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
               ${row('Túi', `${d.bagName} × ${d.quantity}`)}
               ${row('Cửa hàng', d.storeName)}
               ${row('Địa chỉ', d.address)}
               ${row('Giờ nhận', window)}
-              ${row('Thanh toán tại cửa hàng', total)}
+              ${row(payLabel, payValue)}
             </table>
             <p style="margin:0 0 8px;font-size:14px;line-height:1.6;color:#54625E;">Mã dự phòng, đọc cho nhân viên nếu không quét được QR</p>
             <div style="background:#FFF0E6;border:1.5px dashed #E55A2B;border-radius:12px;padding:22px 16px;text-align:center;">
               <span style="display:inline-block;padding-left:8px;font-family:'SF Mono',Menlo,Consolas,'Courier New',monospace;font-size:32px;line-height:1;font-weight:700;letter-spacing:8px;color:#C3441B;">${esc(code)}</span>
             </div>
             <p style="margin:24px 0 0;font-size:15px;line-height:1.6;color:#182420;">${how}</p>
-            <p style="margin:12px 0 0;font-size:14px;line-height:1.6;color:#54625E;">Sau khi thanh toán, vé không thể hủy.</p>
+            <p style="margin:12px 0 0;font-size:14px;line-height:1.6;color:#54625E;">${cancelLine}</p>
           </td>
         </tr>
         <tr>
@@ -132,17 +139,17 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
 </html>`;
 
   const text = [
-    `Chào ${d.name}, túi của bạn đã được giữ. Bạn thanh toán trực tiếp tại cửa hàng khi nhận.`,
+    `Chào ${d.name}, túi của bạn đã được giữ. ${payLine}`,
     '',
     `Túi: ${d.bagName} × ${d.quantity}`,
     `Cửa hàng: ${d.storeName}`,
     `Địa chỉ: ${d.address}`,
     `Giờ nhận: ${window}`,
-    `Thanh toán tại cửa hàng: ${total}`,
+    `${payLabel}: ${payValue}`,
     '',
     `Mã dự phòng: ${code}`,
     how,
-    "Sau khi thanh toán, vé không thể hủy.",
+    cancelLine,
   ].join('\n');
 
   return { subject, html, text };
@@ -271,6 +278,7 @@ export class ReservationEmailJob implements OnModuleInit {
               quantity: r.quantity,
               totalVnd: r.unitPrice * r.quantity,
               code: r.code,
+              paymentMethod: r.paymentMethod as 'online' | 'cash',
             });
           } else {
             const paid = await tx.payment.findFirst({ where: { reservationId: r.id, status: { in: ['refund_due', 'refunded'] } } });

@@ -85,7 +85,7 @@ export class StoreController {
       if (r.status === 'reserved') {
         summary.toCollect.tickets++;
         summary.toCollect.bags += r.quantity;
-        summary.toCollect.amountVnd += r.quantity * r.unitPrice;
+        if (r.paymentMethod === 'cash') summary.toCollect.amountVnd += r.quantity * r.unitPrice; // online tickets are already paid
       } else if (r.status === 'picked_up') {
         const n = r.pickedUpQuantity ?? r.quantity;
         summary.pickedUp.tickets++;
@@ -107,6 +107,7 @@ export class StoreController {
         pickedUpQuantity: r.pickedUpQuantity,
         unitPrice: r.unitPrice,
         totalPrice: r.unitPrice * r.quantity,
+        paymentMethod: r.paymentMethod,
         bagName: r.listing.template.name,
         buyer: { fullName: byId.get(r.userId)?.fullName ?? null, phone: byId.get(r.userId)?.phone ?? null },
         pickupStart: r.listing.pickupStart.toISOString(),

@@ -175,6 +175,8 @@ model Reservation {
   settlementId            String?           @map("settlement_id") @db.Uuid
   /// Set while `pending_payment`: when the hold ends (a CHECK requires it).
   holdExpiresAt           DateTime?         @map("hold_expires_at") @db.Timestamptz
+  /// 'online' | 'cash' (CHECK): how the buyer pays. Cash tickets are `reserved` at once and settled per period.
+  paymentMethod           String            @default("online") @map("payment_method")
   payments                Payment[]
   issue                   ReservationIssue?
   ledgerEntries           LedgerEntry[]

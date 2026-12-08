@@ -72,6 +72,7 @@ interface ReservationRow {
   status: string;
   quantity: number;
   unit_price: number;
+  payment_method: string;
   pickup_start: Date;
   pickup_end: Date;
   created_at: Date;
@@ -190,7 +191,7 @@ export class AdminController {
     if (q.code) where.push(Prisma.sql`r.code = ${q.code}`);
     if (q.cursor) where.push(Prisma.sql`(r.created_at, r.id) < (${q.cursor.at}::timestamptz, ${q.cursor.id}::uuid)`);
     const rows = await this.prisma.$queryRaw<ReservationRow[]>`
-      SELECT r.id, r.code, r.status::text AS status, r.quantity, r.unit_price, l.pickup_start, l.pickup_end,
+      SELECT r.id, r.code, r.status::text AS status, r.quantity, r.unit_price, r.payment_method, l.pickup_start, l.pickup_end,
              r.created_at, r.created_at::text AS created_at_text, r.cancelled_at,
              s.id AS store_id, s.name AS store_name, t.name AS bag_name, p.full_name, p.phone
       FROM reservations r
@@ -210,6 +211,7 @@ export class AdminController {
         status: r.status,
         quantity: r.quantity,
         unitPrice: r.unit_price,
+        paymentMethod: r.payment_method,
         total: r.unit_price * r.quantity,
         pickupStart: r.pickup_start,
         pickupEnd: r.pickup_end,

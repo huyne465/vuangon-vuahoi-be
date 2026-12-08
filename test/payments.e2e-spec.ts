@@ -1,5 +1,6 @@
 // PAYMENTS_MODE=sandbox: holds, expiry and the ledger, against a real Postgres.
 import { randomBytes, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import pg from 'pg';
@@ -110,8 +111,8 @@ describe('payments (e2e)', () => {
 
   describe('GET /config', () => {
     it('is public and reports the mode', async () => {
-      expect((await request(off.getHttpServer()).get('/config').expect(200)).body).toEqual({ paymentsMode: 'off', holdMinutes: 5 });
-      expect((await request(sandbox.getHttpServer()).get('/config').expect(200)).body).toEqual({ paymentsMode: 'sandbox', holdMinutes: 5 });
+      expect((await request(off.getHttpServer()).get('/config').expect(200)).body).toEqual({ paymentsMode: 'off', holdMinutes: 5, paymentMethods: ['cash'] });
+      expect((await request(sandbox.getHttpServer()).get('/config').expect(200)).body).toEqual({ paymentsMode: 'sandbox', holdMinutes: 5, paymentMethods: ['online', 'cash'] });
     });
   });
 
@@ -240,6 +241,102 @@ describe('payments (e2e)', () => {
       const hold = await ticket(l, 'pending_payment', -5);
       await job.runBatch();
       expect(await status(hold.id)).toBe('pending_payment');
+    });
+  });
+
+  describe('cash payment', () => {
+    const asBuyer = async (app: INestApplication, userId: string, path: string) =>
+      request(app.getHttpServer()).post(path).set('Authorization', await bearer(userId));
+    const payments = async (id: string) => (await db.query('SELECT 1 FROM payments WHERE reservation_id = $1', [id])).rowCount;
+    const ledger = async (id: string) => (await db.query('SELECT 1 FROM ledger_entries WHERE reservation_id = $1', [id])).rowCount;
+    const cashTicket = async (l: string, qty = 2) => {
+      const t = await ticket(l, 'reserved', 0, qty);
+      await db.query(`UPDATE reservations SET payment_method = 'cash' WHERE id = $1`, [t.id]);
+      return t;
+    };
+
+    it('sandbox: cash is reserved at once, no hold, no payment; online stays a hold', async () => {
+      const l = await listing();
+      const cash = await reserve(sandbox, await user(), { listingId: l, quantity: 2, paymentMethod: 'cash' });
+      expect(cash.status).toBe(201);
+      expect(cash.body).toMatchObject({ status: 'reserved', paymentMethod: 'cash', holdExpiresAt: null });
+      expect(cash.body.qrToken).toBeTruthy();
+      expect(await payments(cash.body.id)).toBe(0);
+      const online = await reserve(sandbox, await user(), { listingId: l, quantity: 1 });
+      expect(online.body).toMatchObject({ status: 'pending_payment', paymentMethod: 'online' });
+      expect(await left(l)).toBe(2);
+    });
+
+    it('sandbox: a cash retry with the same key replays the same ticket', async () => {
+      const l = await listing();
+      const u = await user();
+      const key = randomUUID();
+      const first = await reserve(sandbox, u, { listingId: l, quantity: 1, paymentMethod: 'cash' }, key);
+      const again = await reserve(sandbox, u, { listingId: l, quantity: 1, paymentMethod: 'cash' }, key);
+      expect([first.status, again.status, again.body.id]).toEqual([201, 200, first.body.id]);
+      expect(await left(l)).toBe(4);
+    });
+
+    it('off: cash is the default, online is 400 PAYMENT_METHOD_UNAVAILABLE, junk is 400', async () => {
+      const l = await listing();
+      const u = await user();
+      expect((await reserve(off, u, { listingId: l, quantity: 1 })).body).toMatchObject({ status: 'reserved', paymentMethod: 'cash' });
+      const no = await reserve(off, u, { listingId: l, quantity: 1, paymentMethod: 'online' });
+      expect([no.status, no.body.code]).toEqual([400, 'PAYMENT_METHOD_UNAVAILABLE']);
+      expect((await reserve(off, u, { listingId: l, quantity: 1, paymentMethod: 'card' })).status).toBe(400);
+      expect(await left(l)).toBe(4);
+    });
+
+    it('the buyer cancels a cash ticket before pickup; the bags come back', async () => {
+      const l = await listing({ left: 3 });
+      const t = await cashTicket(l);
+      const res = await asBuyer(sandbox, t.userId, `/me/reservations/${t.id}/cancel`);
+      expect([res.status, res.body.status, res.body.paymentMethod]).toEqual([200, 'cancelled', 'cash']);
+      expect(await left(l)).toBe(5);
+    });
+
+    it('a cash ticket can no longer be cancelled once pickup started', async () => {
+      const t = await cashTicket(await listing({ start: -10 }));
+      const res = await asBuyer(sandbox, t.userId, `/me/reservations/${t.id}/cancel`);
+      expect([res.status, res.body.code]).toEqual([409, 'CANCEL_WINDOW_CLOSED']);
+    });
+
+    it('hold expiry never touches a cash ticket', async () => {
+      const t = await cashTicket(await listing());
+      await job.expireHolds();
+      expect(await status(t.id)).toBe('reserved');
+    });
+
+    it('pickup: a cash ticket shows the amount due and books nothing; an online ticket shows 0 due', async () => {
+      const post = async (path: string, body: object) =>
+        request(sandbox.getHttpServer()).post(`/store/${storeId}/pickups/${path}`).set('Authorization', await bearer(staff)).send(body);
+      const l = await listing({ start: -10 });
+      const cash = await cashTicket(l, 2);
+      const v = await post('verify', { code: cash.code });
+      expect(v.body.reservation).toMatchObject({ paymentMethod: 'cash', amountDue: 60000, totalPrice: 60000 });
+      const done = await post(`${cash.id}/confirm`, { quantity: 2 });
+      expect([done.status, done.body.reservation.amountDue]).toEqual([200, 60000]);
+      expect([await status(cash.id), await ledger(cash.id)]).toEqual(['picked_up', 0]);
+
+      const online = await ticket(l, 'reserved', 0, 1);
+      await db.query(`INSERT INTO payments (reservation_id, txn_ref, amount_vnd, status, updated_at) VALUES ($1, $2, 30000, 'succeeded', now())`, [online.id, randomUUID().replace(/-/g, '')]);
+      const v2 = await post('verify', { code: online.code });
+      expect(v2.body.reservation).toMatchObject({ paymentMethod: 'online', amountDue: 0 });
+    });
+
+    it('migration backfill: no payment and no hold becomes cash, the rest stays online; the CHECK rejects junk', async () => {
+      const l = await listing();
+      const cashLike = await ticket(l, 'reserved');
+      const held = await ticket(l, 'pending_payment', -5);
+      const paid = await ticket(l, 'reserved');
+      await db.query(`INSERT INTO payments (reservation_id, txn_ref, amount_vnd, status, updated_at) VALUES ($1, $2, 30000, 'succeeded', now())`, [paid.id, randomUUID().replace(/-/g, '')]);
+      const ids = [cashLike.id, held.id, paid.id];
+      const sql = readFileSync('prisma/migrations/20261210020000_reservation_payment_method/migration.sql', 'utf8').match(/UPDATE "reservations"[^;]*/)![0];
+      await db.query(`${sql} AND r."id" = ANY($1)`, [ids]);
+      const { rows } = await db.query('SELECT id, payment_method FROM reservations WHERE id = ANY($1)', [ids]);
+      const m = Object.fromEntries(rows.map((r) => [r.id, r.payment_method]));
+      expect([m[cashLike.id], m[held.id], m[paid.id]]).toEqual(['cash', 'online', 'online']);
+      await expect(db.query(`UPDATE reservations SET payment_method = 'card' WHERE id = $1`, [paid.id])).rejects.toThrow(/payment_method_check/);
     });
   });
 

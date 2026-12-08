@@ -36,9 +36,9 @@ describe('store reservations (e2e)', () => {
       [t.id, o.date ?? day, minutes(o.start ?? 0), minutes((o.start ?? 0) + 60)],
     );
     const { rows: [r] } = await db.query(
-      `INSERT INTO reservations (user_id, listing_id, service_date, quantity, unit_price, code, qr_token, idempotency_key, status, picked_up_quantity, picked_up_at, created_at, hold_expires_at)
+      `INSERT INTO reservations (user_id, listing_id, service_date, quantity, unit_price, code, qr_token, idempotency_key, status, picked_up_quantity, picked_up_at, created_at, hold_expires_at, payment_method)
        VALUES ($1, $2, $3, $4, 30000, $5, $6, $7, $8::"ReservationStatus", $9, $10, $11,
-               CASE WHEN $8 = 'pending_payment' THEN now() + interval '5 minutes' END) RETURNING id`,
+               CASE WHEN $8 = 'pending_payment' THEN now() + interval '5 minutes' END, 'cash') RETURNING id`,
       [o.user ?? buyer, l.id, o.date ?? day, o.qty ?? 1, newCode(), randomBytes(32).toString('base64url'), randomUUID(), o.status ?? 'reserved', o.picked ?? null, o.pickedAt === undefined ? null : minutes(o.pickedAt), minutes(o.created ?? -100)],
     );
     return r.id as string;
@@ -100,7 +100,7 @@ describe('store reservations (e2e)', () => {
     expect(first).toMatchObject({ status: 'reserved', quantity: 3, unitPrice: 30000, totalPrice: 90000, buyer: { fullName: 'Lan Tran', phone: '+84912345678' } });
     expect(first.code).toHaveLength(8);
     expect(Object.keys(first).sort()).toEqual(
-      ['bagName', 'buyer', 'cancelReason', 'cancelledAt', 'cancelledBy', 'code', 'createdAt', 'id', 'pickedUpAt', 'pickedUpQuantity', 'pickupEnd', 'pickupStart', 'quantity', 'status', 'totalPrice', 'unitPrice'],
+      ['bagName', 'buyer', 'cancelReason', 'cancelledAt', 'cancelledBy', 'code', 'createdAt', 'id', 'paymentMethod', 'pickedUpAt', 'pickedUpQuantity', 'pickupEnd', 'pickupStart', 'quantity', 'status', 'totalPrice', 'unitPrice'],
     );
   });
 

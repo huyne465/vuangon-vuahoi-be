@@ -28,7 +28,8 @@ export class ReservationsController {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Holds 1-3 bags, paid at the store (201). Sending the same Idempotency-Key again returns that
+   * Holds 1-3 bags (201). `paymentMethod` `cash` (paid at the counter) is `reserved` at once; `online` (VNPay, sandbox only) starts
+   * `pending_payment` with a short hold. Default: `online` when payments are on, else `cash`. Sending the same Idempotency-Key again returns that
    * reservation (200) instead of booking twice.
    */
   @Post()
@@ -39,7 +40,10 @@ export class ReservationsController {
     @Body() body: unknown,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const { listingId, quantity } = parseReservationRequest(body);
+    const { listingId, quantity, paymentMethod: asked } = parseReservationRequest(body);
+    const online = this.paymentsMode === 'sandbox';
+    const paymentMethod = asked ?? (online ? 'online' : 'cash');
+    if (paymentMethod === 'online' && !online) throw new ApiError(400, 'PAYMENT_METHOD_UNAVAILABLE', 'online payment is not available');
     const idempotencyKey = parseIdempotencyKey(rawKey);
     const now = new Date();
 
@@ -84,7 +88,8 @@ export class ReservationsController {
           qrToken: newQrToken(),
           idempotencyKey,
           email: user.email,
-          ...(this.paymentsMode === 'sandbox'
+          paymentMethod,
+          ...(paymentMethod === 'online'
             ? { status: 'pending_payment' as const, holdExpiresAt: new Date(now.getTime() + HOLD_MINUTES * 60_000) }
             : {}),
         },

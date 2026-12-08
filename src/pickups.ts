@@ -59,6 +59,9 @@ export class PickupsController {
         quantity: t.quantity,
         unitPrice: t.unitPrice,
         totalPrice: t.unitPrice * t.quantity,
+        paymentMethod: t.paymentMethod,
+        /** Whole VND the store collects at the counter: the total for a cash ticket, 0 when paid online. */
+        amountDue: t.paymentMethod === 'cash' ? t.unitPrice * t.quantity : 0,
         pickupStart: t.listing.pickupStart.toISOString(),
         pickupEnd: t.listing.pickupEnd.toISOString(),
         bagName: t.listing.template.name,

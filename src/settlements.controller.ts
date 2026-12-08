@@ -74,7 +74,7 @@ export class SettlementsController {
       JOIN bag_listings l ON l.id = r.listing_id
       JOIN bag_templates t ON t.id = l.template_id
       JOIN stores s ON s.id = t.store_id
-      WHERE r.status IN ('picked_up', 'no_show') AND r.service_date BETWEEN ${from}::date AND ${to}::date
+      WHERE r.status IN ('picked_up', 'no_show') AND r.payment_method = 'cash' AND r.service_date BETWEEN ${from}::date AND ${to}::date
         AND (${storeId}::uuid IS NULL OR s.id = ${storeId}::uuid)
       GROUP BY s.id
       ORDER BY s.name, s.id`;
@@ -110,7 +110,7 @@ export class SettlementsController {
           UPDATE reservations r SET settlement_id = ${s.id}::uuid
           FROM bag_listings l JOIN bag_templates bt ON bt.id = l.template_id
           WHERE l.id = r.listing_id AND bt.store_id = ${id}::uuid
-            AND r.status = 'picked_up' AND r.settlement_id IS NULL
+            AND r.status = 'picked_up' AND r.payment_method = 'cash' AND r.settlement_id IS NULL
             AND r.service_date BETWEEN ${from}::date AND ${to}::date
           RETURNING r.picked_up_quantity, r.unit_price)
         SELECT count(*)::int AS tickets, coalesce(sum(picked_up_quantity), 0)::int AS bags,
