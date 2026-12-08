@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { reverseSale } from './ledger.js';
 import { parseDescription, parseNote, renderIssuePhoto } from './issues.js';
 import { toReservationDto, type ReservationRow } from './reservations.js';
 
@@ -47,5 +48,33 @@ describe('toReservationDto issue', () => {
     expect(dto({ status: 'pending', adminNote: null })).toEqual({ status: 'pending', note: null });
     expect(dto({ status: 'approved', adminNote: 'x' })).toEqual({ status: 'approved', note: null });
     expect(dto({ status: 'rejected', adminNote: 'không đủ bằng chứng' })).toEqual({ status: 'rejected', note: 'không đủ bằng chứng' });
+  });
+});
+
+describe('reverseSale', () => {
+  const tx = (groups: object[]) => {
+    const createMany = vi.fn();
+    return { createMany, db: { ledgerEntry: { groupBy: vi.fn().mockResolvedValue(groups), createMany } } as never };
+  };
+
+  it('appends a negative line per booked kind', async () => {
+    const t = tx([
+      { storeId: 's', paymentId: 'p', kind: 'COMMISSION', _sum: { amountVnd: 3000 } },
+      { storeId: 's', paymentId: 'p', kind: 'SELLER_PAYABLE', _sum: { amountVnd: 26550 } },
+    ]);
+    await reverseSale(t.db, 'r');
+    expect(t.createMany.mock.calls[0]![0].data).toEqual([
+      { storeId: 's', reservationId: 'r', paymentId: 'p', kind: 'COMMISSION', amountVnd: -3000, note: 'ISSUE_REVERSAL' },
+      { storeId: 's', reservationId: 'r', paymentId: 'p', kind: 'SELLER_PAYABLE', amountVnd: -26550, note: 'ISSUE_REVERSAL' },
+    ]);
+  });
+
+  it('writes nothing when no sale was booked or it already nets to 0', async () => {
+    const none = tx([]);
+    await reverseSale(none.db, 'r');
+    const zero = tx([{ storeId: 's', paymentId: 'p', kind: 'COMMISSION', _sum: { amountVnd: 0 } }]);
+    await reverseSale(zero.db, 'r');
+    expect(none.createMany).not.toHaveBeenCalled();
+    expect(zero.createMany).not.toHaveBeenCalled();
   });
 });

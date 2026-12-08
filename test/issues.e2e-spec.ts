@@ -37,6 +37,8 @@ describe('reservation issues (e2e)', () => {
   let storeId: string;
   let listingId: string;
 
+  const payable = async () =>
+    (await db.query(`SELECT coalesce(sum(amount_vnd), 0)::int AS n FROM ledger_entries WHERE store_id = $1 AND kind = 'SELLER_PAYABLE'`, [storeId])).rows[0].n as number;
   const hoursAgo = (h: number) => new Date(Date.now() - h * 3_600_000);
   const bearer = async (u: string, aal: 'aal1' | 'aal2' = 'aal1') => `Bearer ${await token(u, { aal })}`;
 
@@ -96,11 +98,15 @@ describe('reservation issues (e2e)', () => {
 
   afterAll(async () => {
     await app.close();
-    await db.query('DELETE FROM reservation_issues WHERE user_id = $1', [buyer]);
-    await db.query('DELETE FROM payments WHERE reservation_id IN (SELECT id FROM reservations WHERE listing_id = $1)', [listingId]);
-    await db.query('DELETE FROM reservations WHERE listing_id = $1', [listingId]);
-    await db.query('DELETE FROM stores WHERE id = $1', [storeId]); // cascades templates and listings
-    await db.query('DELETE FROM profiles WHERE id = ANY($1)', [[buyer, other, admin]]);
+    // The ledger is append-only: once it holds this store's lines (reversal test), the rows stay under a private slug.
+    const { rows } = await db.query('SELECT count(*)::int AS n FROM ledger_entries WHERE store_id = $1', [storeId]);
+    if (!rows[0].n) {
+      await db.query('DELETE FROM reservation_issues WHERE user_id = $1', [buyer]);
+      await db.query('DELETE FROM payments WHERE reservation_id IN (SELECT id FROM reservations WHERE listing_id = $1)', [listingId]);
+      await db.query('DELETE FROM reservations WHERE listing_id = $1', [listingId]);
+      await db.query('DELETE FROM stores WHERE id = $1', [storeId]); // cascades templates and listings
+      await db.query('DELETE FROM profiles WHERE id = ANY($1)', [[buyer, other, admin]]);
+    }
     await db.end();
   });
 
@@ -187,10 +193,26 @@ describe('reservation issues (e2e)', () => {
     expect((await adminCall('post', `/admin/issues/${issue.id}/approve`)).body.code).toBe('ISSUE_RESOLVED');
   });
 
-  it('approve on an unpaid ticket only records it', async () => {
+  it('approve reverses what the pickup booked: the store payable for the ticket nets to 0', async () => {
+    const id = await ticket({ paid: true });
+    const { rows: [p] } = await db.query('SELECT id FROM payments WHERE reservation_id = $1', [id]);
+    // What bookSale wrote at pickup for a 30000 payment (10% commission, 1.5% withholding).
+    for (const [kind, amount] of [['COMMISSION', 3000], ['WITHHOLDING', 450], ['SELLER_PAYABLE', 26550]] as const)
+      await db.query('INSERT INTO ledger_entries (store_id, reservation_id, payment_id, kind, amount_vnd) VALUES ($1, $2, $3, $4::"LedgerKind", $5)', [storeId, id, p.id, kind, amount]);
+    const before = await payable();
+    const { body: issue } = await report(id);
+    expect((await adminCall('post', `/admin/issues/${issue.id}/approve`)).status).toBe(200);
+    const { rows } = await db.query('SELECT kind::text AS kind, sum(amount_vnd)::int AS net FROM ledger_entries WHERE reservation_id = $1 GROUP BY kind ORDER BY kind', [id]);
+    expect(rows).toEqual([{ kind: 'COMMISSION', net: 0 }, { kind: 'SELLER_PAYABLE', net: 0 }, { kind: 'WITHHOLDING', net: 0 }]);
+    expect((await db.query('SELECT status FROM payments WHERE id = $1', [p.id])).rows[0].status).toBe('refund_due');
+    expect(await payable()).toBe(before - 26550);
+  });
+
+  it('approve on an unpaid ticket only records it, with no ledger lines', async () => {
     const id = await ticket();
     const { body: issue } = await report(id);
     expect((await adminCall('post', `/admin/issues/${issue.id}/approve`)).status).toBe(200);
+    expect((await db.query('SELECT count(*)::int AS n FROM ledger_entries WHERE reservation_id = $1', [id])).rows[0].n).toBe(0);
     const { rows } = await db.query('SELECT count(*)::int AS n FROM payments WHERE reservation_id = $1', [id]);
     expect(rows[0].n).toBe(0);
   });

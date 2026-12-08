@@ -29,7 +29,7 @@ import {
   renderIssuePhoto,
   type IssueStorage,
 } from './issues.js';
-import { refundPaid } from './ledger.js';
+import { refundPaid, reverseSale } from './ledger.js';
 import { isJpegOrPng } from './media-storage.js';
 import { PrismaService } from './prisma.service.js';
 
@@ -189,7 +189,10 @@ export class AdminIssuesController {
       const issue = await tx.reservationIssue.findUnique({ where: { id } });
       if (!issue) throw new ApiError(404, 'NOT_FOUND', 'no such report');
       if (!flipped.count) throw new ApiError(409, 'ISSUE_RESOLVED', `this report was already ${issue.status}`);
-      if (status === 'approved') await refundPaid(tx, [issue.reservationId]);
+      if (status === 'approved') {
+        await refundPaid(tx, [issue.reservationId]);
+        await reverseSale(tx, issue.reservationId); // the pickup booked the store's share: take it back
+      }
       return { id: issue.id, status: issue.status, adminNote: issue.adminNote, resolvedAt: issue.resolvedAt?.toISOString() ?? null };
     });
   }

@@ -35,3 +35,24 @@ export async function refundPaid(tx: Tx, reservationIds: string[]): Promise<void
   if (!reservationIds.length) return;
   await tx.payment.updateMany({ where: { reservationId: { in: reservationIds }, status: 'succeeded' }, data: { status: 'refund_due' } });
 }
+
+/**
+ * Undoes the booked sale of a refunded ticket: for each COMMISSION / WITHHOLDING / SELLER_PAYABLE line it holds,
+ * appends a negative line of the same kind (note `ISSUE_REVERSAL`). The ledger is append-only, so this is a correction,
+ * not an edit; the store's payable and the platform's commission for the ticket net to 0. If the store was already paid
+ * out, the balance goes negative and `storeBalance` carries that into the next payout (available is clamped at 0).
+ * Call it once, in the same transaction as the one-time pending → approved flip. A ticket with no booked sale
+ * (paid at the store, or never picked up) gets nothing.
+ */
+export async function reverseSale(tx: Tx, reservationId: string): Promise<void> {
+  const booked = await tx.ledgerEntry.groupBy({
+    by: ['storeId', 'paymentId', 'kind'],
+    where: { reservationId, kind: { in: ['COMMISSION', 'WITHHOLDING', 'SELLER_PAYABLE'] } },
+    _sum: { amountVnd: true },
+  });
+  const rows = booked.filter((b) => b._sum.amountVnd);
+  if (!rows.length) return;
+  await tx.ledgerEntry.createMany({
+    data: rows.map((b) => ({ storeId: b.storeId, reservationId, paymentId: b.paymentId, kind: b.kind, amountVnd: -b._sum.amountVnd!, note: 'ISSUE_REVERSAL' })),
+  });
+}
