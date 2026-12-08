@@ -150,6 +150,14 @@ model Reservation {
   status                  ReservationStatus @default(reserved)
   createdAt               DateTime          @default(now()) @map("created_at") @db.Timestamptz
   cancelledAt             DateTime?         @map("cancelled_at") @db.Timestamptz
+  /// Who cancelled: buyer | store | system (null on tickets cancelled before this was recorded).
+  cancelledBy             String?           @map("cancelled_by")
+  /// When the store cancelled: sold_out | closed | other.
+  cancelReason            String?           @map("cancel_reason")
+  cancelNote              String?           @map("cancel_note")
+  /// Outbox for the "store cancelled your order" email, as for the confirmation.
+  cancelEmailSentAt       DateTime?         @map("cancel_email_sent_at") @db.Timestamptz
+  cancelEmailAttempts     Int               @default(0) @map("cancel_email_attempts")
   /// The buyer's email from the token at booking; null means no confirmation email is sent.
   email                   String?
   /// Outbox: set once the confirmation email was accepted by the mail provider.

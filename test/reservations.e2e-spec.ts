@@ -133,13 +133,14 @@ describe('reservations (e2e)', () => {
     expect(res.body.code).toBe('IDEMPOTENCY_CONFLICT');
   });
 
-  it('caps one person at 3 bags a day, across stores', async () => {
+  it('has no daily limit: 4 bags in a day across listings is fine', async () => {
     const an = await user();
-    await reserve(an, { listingId: await listing(), quantity: 2 }).expect(201);
-    const over = await reserve(an, { listingId: await listing(), quantity: 2 }).expect(409);
-    expect(over.body.code).toBe('DAILY_QUOTA_EXCEEDED');
-
+    await reserve(an, { listingId: await listing(), quantity: 3 }).expect(201);
     await reserve(an, { listingId: await listing(), quantity: 1 }).expect(201);
+  });
+
+  it('still caps one booking at 3 bags', async () => {
+    await reserve(await user(), { listingId: await listing(), quantity: 4 }).expect(400);
   });
 
   it('10 people racing for the last bag: exactly one gets it', async () => {

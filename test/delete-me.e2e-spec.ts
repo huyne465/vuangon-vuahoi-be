@@ -60,8 +60,9 @@ describe('DELETE /me (e2e)', () => {
 
   const left = async (listing: string) => (await db.query('SELECT quantity_left FROM bag_listings WHERE id = $1', [listing])).rows[0].quantity_left;
   const row = async (id: string) => (await db.query('SELECT status, email, user_id FROM reservations WHERE id = $1', [id])).rows[0];
+  const otp = (ageSec = 10) => [{ method: 'otp', timestamp: Math.floor(Date.now() / 1000) - ageSec }];
   const del = (app: INestApplication, userId: string) =>
-    auth.token(userId).then((t) => request(app.getHttpServer()).delete('/me').set('Authorization', `Bearer ${t}`));
+    auth.token(userId, { amr: otp() }).then((t) => request(app.getHttpServer()).delete('/me').set('Authorization', `Bearer ${t}`));
 
   beforeAll(async () => {
     auth = await testAuth();
@@ -97,6 +98,18 @@ describe('DELETE /me (e2e)', () => {
   it('refuses a missing token', async () => {
     const app = await start(fakeAdmin());
     await request(app.getHttpServer()).delete('/me').expect(401);
+  });
+
+  it('needs a fresh email OTP: none or older than 5 minutes is 401 REAUTH_REQUIRED, nothing changes', async () => {
+    const app = await start(fakeAdmin());
+    const id = await newUser();
+    const t = await ticket(id, upcoming, 1);
+    for (const opts of [{}, { amr: [{ method: 'password', timestamp: Math.floor(Date.now() / 1000) }] }, { amr: otp(301) }]) {
+      const res = await request(app.getHttpServer()).delete('/me').set('Authorization', `Bearer ${await auth.token(id, opts)}`);
+      expect([res.status, res.body.code]).toEqual([401, 'REAUTH_REQUIRED']);
+    }
+    expect(await row(t.id)).toMatchObject({ status: 'reserved' });
+    await del(app, id).then((r) => expect(r.status).toBe(204)); // fresh code: works
   });
 
   it('cancels upcoming tickets, keeps started ones, scrubs emails, removes profile and memberships', async () => {

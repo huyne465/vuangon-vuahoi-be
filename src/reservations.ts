@@ -2,19 +2,19 @@ import { randomBytes } from 'node:crypto';
 import { ApiError } from './common/api-error.js';
 import { toBagDto, type ListingRow } from './catalog.js';
 
-/** Per person, per day (the listing's Vietnam date), across stores. */
-export const MAX_BAGS_PER_DAY = 3;
+/** Bags in one booking. There is no daily limit: only the store's stock. */
+export const MAX_BAGS_PER_BOOKING = 3;
 
 /** How long an unpaid ticket keeps its bags. */
-export const HOLD_MINUTES = 10;
+export const HOLD_MINUTES = 5;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function parseReservationRequest(body: unknown): { listingId: string; quantity: number } {
   const { listingId, quantity } = (body ?? {}) as Record<string, unknown>;
   if (typeof listingId !== 'string' || !UUID.test(listingId)) throw new ApiError(400, 'BAD_REQUEST', 'listingId must be a UUID');
-  if (!Number.isInteger(quantity) || (quantity as number) < 1 || (quantity as number) > MAX_BAGS_PER_DAY)
-    throw new ApiError(400, 'BAD_REQUEST', `quantity must be a whole number from 1 to ${MAX_BAGS_PER_DAY}`);
+  if (!Number.isInteger(quantity) || (quantity as number) < 1 || (quantity as number) > MAX_BAGS_PER_BOOKING)
+    throw new ApiError(400, 'BAD_REQUEST', `quantity must be a whole number from 1 to ${MAX_BAGS_PER_BOOKING}`);
   return { listingId, quantity: quantity as number };
 }
 
@@ -45,6 +45,8 @@ export interface ReservationRow {
   unitPrice: number;
   createdAt: Date;
   cancelledAt: Date | null;
+  cancelledBy: string | null;
+  cancelReason: string | null;
   pickedUpAt: Date | null;
   pickedUpQuantity: number | null;
   holdExpiresAt: Date | null;
@@ -67,6 +69,10 @@ export function toReservationDto(r: ReservationRow, mediaUrl: string) {
     pickupEnd: bag.pickupEnd,
     createdAt: r.createdAt.toISOString(),
     cancelledAt: r.cancelledAt?.toISOString() ?? null,
+    /** `buyer` | `store` | `system` (null for older tickets). */
+    cancelledBy: r.cancelledBy,
+    /** When the store cancelled: `sold_out` | `closed` | `other`. */
+    cancelReason: r.cancelReason,
     pickedUpAt: r.pickedUpAt?.toISOString() ?? null,
     pickedUpQuantity: r.pickedUpQuantity,
     /** While `pending_payment`: when the bags go back on sale. */

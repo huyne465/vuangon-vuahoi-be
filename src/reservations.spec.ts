@@ -1,4 +1,4 @@
-import { newCode, newQrToken, parseIdempotencyKey, parseReservationRequest } from './reservations.js';
+import { HOLD_MINUTES, MAX_BAGS_PER_BOOKING, newCode, newQrToken, parseIdempotencyKey, parseReservationRequest } from './reservations.js';
 
 const listingId = '6f1c2f2e-8d3b-4a57-9a51-0f1e2d3c4b5a';
 
@@ -33,5 +33,12 @@ describe('ticket codes', () => {
 
   it('QR tokens carry 256 random bits', () => {
     expect(newQrToken()).toMatch(/^[\w-]{43}$/);
+  });
+});
+
+describe('booking rules', () => {
+  it('holds last 5 minutes and a booking is 1 to 3 bags', () => {
+    expect(HOLD_MINUTES).toBe(5);
+    expect(MAX_BAGS_PER_BOOKING).toBe(3);
   });
 });

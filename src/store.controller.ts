@@ -1,12 +1,14 @@
-import { Controller, Get, Param, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth } from '@nestjs/swagger';
 import { AuthGuard } from './auth.js';
 import { ApiError } from './common/api-error.js';
 import { vnDate } from './common/vn-time.js';
 import type { ReservationStatus } from './generated/prisma/enums.js';
+import { refundPaid } from './ledger.js';
 import { PrismaService } from './prisma.service.js';
 import { storeBalance } from './payouts.js';
 import { parseRange } from './settlements.js';
+import { parseStoreCancel } from './store-cancel.js';
 import { OwnerOnly, StoreAccessGuard, type StoreRequest } from './store-access.js';
 
 @Controller('store/:storeId')
@@ -112,8 +114,45 @@ export class StoreController {
         createdAt: r.createdAt.toISOString(),
         pickedUpAt: r.pickedUpAt?.toISOString() ?? null,
         cancelledAt: r.cancelledAt?.toISOString() ?? null,
+        cancelledBy: r.cancelledBy,
+        cancelReason: r.cancelReason,
       })),
     };
+  }
+
+  /**
+   * Owners only. The store cancels a `reserved` ticket that is not picked up yet: `sold_out` / `closed` (the bags
+   * are not put back on sale) or `other` (they are). A ticket paid online is refunded by the refund job, and the
+   * buyer gets an email. Repeating the call returns the same cancelled ticket.
+   */
+  @Post('reservations/:id/cancel')
+  @OwnerOnly()
+  @HttpCode(200)
+  async cancelOrder(@Param('storeId') storeId: string, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const { reason, note } = parseStoreCancel(body);
+    const now = new Date();
+    return this.prisma.$transaction(async (tx) => {
+      const flipped = await tx.reservation.updateMany({
+        where: { id, status: 'reserved', listing: { template: { storeId } } },
+        data: { status: 'cancelled', cancelledAt: now, cancelledBy: 'store', cancelReason: reason, cancelNote: note },
+      });
+      const t = await tx.reservation.findFirst({ where: { id, listing: { template: { storeId } } } });
+      if (!t) throw new ApiError(404, 'RESERVATION_NOT_FOUND', 'no such ticket');
+      if (flipped.count) {
+        if (reason === 'other')
+          await tx.bagListing.update({ where: { id: t.listingId }, data: { quantityLeft: { increment: t.quantity } } });
+        await refundPaid(tx, [t.id]);
+      } else if (t.status !== 'cancelled' || t.cancelledBy !== 'store')
+        throw new ApiError(409, 'CANCEL_NOT_ALLOWED', 'only a ticket that is not picked up yet can be cancelled by the store');
+      return {
+        id: t.id,
+        code: t.code,
+        status: 'cancelled',
+        cancelledAt: (flipped.count ? now : t.cancelledAt)!.toISOString(),
+        cancelledBy: 'store',
+        cancelReason: flipped.count ? reason : t.cancelReason,
+      };
+    });
   }
 
   /**

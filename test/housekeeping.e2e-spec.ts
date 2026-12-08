@@ -111,7 +111,7 @@ describe('housekeeping (e2e)', () => {
     ]);
   });
 
-  it('a no_show ticket cannot be cancelled and still counts toward the daily limit', async () => {
+  it('a no_show ticket cannot be cancelled', async () => {
     const t = await ticket(await listing(31), 'reserved', 3);
     await job.runBatch();
     const auth = { Authorization: `Bearer ${users.get(t.userId)}` };
@@ -119,10 +119,5 @@ describe('housekeeping (e2e)', () => {
     const res = await request(app.getHttpServer()).post(`/me/reservations/${t.id}/cancel`).set(auth).expect(409);
     expect(res.body.code).toBe('CANCEL_WINDOW_CLOSED');
     expect(await ticketStatus(t.id)).toBe('no_show');
-
-    const open = await listing(-120);
-    const over = await request(app.getHttpServer())
-      .post('/reservations').set(auth).set('Idempotency-Key', randomUUID()).send({ listingId: open, quantity: 1 }).expect(409);
-    expect(over.body.code).toBe('DAILY_QUOTA_EXCEEDED');
   });
 });

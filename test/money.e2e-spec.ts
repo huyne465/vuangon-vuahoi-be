@@ -165,9 +165,9 @@ describe('money (e2e)', () => {
     expect((await ledger(t.id)).map((e) => e.kind)).toEqual(['COMMISSION', 'PAYMENT', 'SELLER_PAYABLE', 'WITHHOLDING']);
   });
 
-  it('cancelling a paid ticket refunds it in full through VNPay, once', async () => {
+  it('the store cancelling a paid ticket refunds it in full through VNPay, once', async () => {
     const t = await paidTicket();
-    await http().post(`/me/reservations/${t.id}/cancel`).set('Authorization', await bearer(t.buyer)).expect(200);
+    await http().post(`/store/${storeId}/reservations/${t.id}/cancel`).set('Authorization', await bearer(owner)).send({ reason: 'sold_out' }).expect(200);
     expect((await payment(t.txnRef)).status).toBe('refund_due');
 
     const job = app.get(RefundJob);
@@ -197,7 +197,7 @@ describe('money (e2e)', () => {
 
   it('a refused refund is retried up to 5 times, then an admin records the manual refund', async () => {
     const t = await paidTicket();
-    await http().post(`/me/reservations/${t.id}/cancel`).set('Authorization', await bearer(t.buyer)).expect(200);
+    await http().post(`/store/${storeId}/reservations/${t.id}/cancel`).set('Authorization', await bearer(owner)).send({ reason: 'sold_out' }).expect(200);
     gateway.result = { ok: false, code: '91' };
     const job = app.get(RefundJob);
     for (let i = 0; i < 7; i++) await job.runBatch();
@@ -218,7 +218,7 @@ describe('money (e2e)', () => {
 
   it('two refund jobs at once refund each payment once', async () => {
     const tickets = await Promise.all([1, 2, 3].map(() => paidTicket()));
-    for (const t of tickets) await http().post(`/me/reservations/${t.id}/cancel`).set('Authorization', await bearer(t.buyer)).expect(200);
+    for (const t of tickets) await http().post(`/store/${storeId}/reservations/${t.id}/cancel`).set('Authorization', await bearer(owner)).send({ reason: 'sold_out' }).expect(200);
     gateway.delayMs = 50;
     const job = app.get(RefundJob);
     await Promise.all([job.runBatch(), job.runBatch()]);

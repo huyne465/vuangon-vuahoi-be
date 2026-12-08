@@ -20,7 +20,7 @@ describe('renderConfirmation', () => {
       for (const s of ['Lan', 'Túi bánh mì', 'Tiệm A', '12 Lê Lợi, Quận 1', '19:00–21:00, 08/12', '58.000đ', '7K3M 9QXP', 'Vé của tôi'])
         expect(body).toContain(s);
     }
-    expect(text).toContain('đến 19:00, 08/12');
+    expect(text).toContain('không thể hủy');
     expect(html).not.toContain('href');
     expect(html).toContain('color-scheme');
   });

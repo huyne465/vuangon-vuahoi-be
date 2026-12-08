@@ -99,6 +99,7 @@ describe('payments (e2e)', () => {
   afterAll(async () => {
     await off.close();
     await sandbox.close();
+    await db.query('DELETE FROM payments WHERE reservation_id IN (SELECT id FROM reservations WHERE user_id = ANY($1))', [users]);
     await db.query('DELETE FROM reservations WHERE user_id = ANY($1)', [users]);
     await db.query('DELETE FROM profiles WHERE id = ANY($1)', [users]);
     await db.query('DELETE FROM store_members WHERE store_id = $1', [storeId]);
@@ -109,8 +110,8 @@ describe('payments (e2e)', () => {
 
   describe('GET /config', () => {
     it('is public and reports the mode', async () => {
-      expect((await request(off.getHttpServer()).get('/config').expect(200)).body).toEqual({ paymentsMode: 'off', holdMinutes: 10 });
-      expect((await request(sandbox.getHttpServer()).get('/config').expect(200)).body).toEqual({ paymentsMode: 'sandbox', holdMinutes: 10 });
+      expect((await request(off.getHttpServer()).get('/config').expect(200)).body).toEqual({ paymentsMode: 'off', holdMinutes: 5 });
+      expect((await request(sandbox.getHttpServer()).get('/config').expect(200)).body).toEqual({ paymentsMode: 'sandbox', holdMinutes: 5 });
     });
   });
 
@@ -123,7 +124,7 @@ describe('payments (e2e)', () => {
       expect(res.body.qrToken).toBeTruthy();
     });
 
-    it('sandbox: pending_payment for 10 minutes, bags taken, no QR token', async () => {
+    it('sandbox: pending_payment for 5 minutes, bags taken, no QR token', async () => {
       const l = await listing();
       const before = Date.now();
       const res = await reserve(sandbox, await user(), { listingId: l, quantity: 2 });
@@ -131,8 +132,8 @@ describe('payments (e2e)', () => {
       expect(res.body.status).toBe('pending_payment');
       expect(res.body.qrToken).toBeNull();
       const hold = Date.parse(res.body.holdExpiresAt) - before;
-      expect(hold).toBeGreaterThan(9.9 * 60_000);
-      expect(hold).toBeLessThan(10.1 * 60_000);
+      expect(hold).toBeGreaterThan(4.9 * 60_000);
+      expect(hold).toBeLessThan(5.1 * 60_000);
       expect(await left(l)).toBe(3);
     });
 
@@ -147,14 +148,21 @@ describe('payments (e2e)', () => {
       expect(await left(l)).toBe(4);
     });
 
-    it('the daily limit counts holds but not expired tickets', async () => {
+    it('no daily limit: a fourth bag the same day is fine', async () => {
       const u = await user();
       const [a, b] = [await listing(), await listing()];
       await ticket(a, 'pending_payment', -5, 3, u);
-      expect((await reserve(sandbox, u, { listingId: b, quantity: 1 })).body.code).toBe('DAILY_QUOTA_EXCEEDED');
-      const v = await user();
-      await ticket(a, 'expired', 0, 3, v);
-      expect((await reserve(sandbox, v, { listingId: b, quantity: 3 })).status).toBe(201);
+      expect((await reserve(sandbox, u, { listingId: b, quantity: 1 })).status).toBe(201);
+    });
+
+    it('a paid ticket cannot be cancelled by the buyer (409), and keeps its bags', async () => {
+      const l = await listing({ left: 3 });
+      const t = await ticket(l, 'reserved', 0, 2);
+      await db.query(`INSERT INTO payments (reservation_id, txn_ref, amount_vnd, status, updated_at) VALUES ($1, $2, 60000, 'succeeded', now())`, [t.id, randomUUID().replace(/-/g, '')]);
+      const res = await request(sandbox.getHttpServer()).post(`/me/reservations/${t.id}/cancel`).set('Authorization', await bearer(t.userId));
+      expect([res.status, res.body.code]).toEqual([409, 'CANCEL_NOT_ALLOWED']);
+      expect(await status(t.id)).toBe('reserved');
+      expect(await left(l)).toBe(3);
     });
 
     it('the buyer can cancel a hold and the bags come back once', async () => {

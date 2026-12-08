@@ -76,7 +76,6 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
     ? `${hm(d.pickupStart)}–${hm(d.pickupEnd)}, ${dm(d.pickupStart)}`
     : `${hm(d.pickupStart)}, ${dm(d.pickupStart)}–${hm(d.pickupEnd)}, ${dm(d.pickupEnd)}`;
   const code = `${d.code.slice(0, 4)} ${d.code.slice(4)}`;
-  const deadline = `${hm(d.pickupStart)}, ${dm(d.pickupStart)}`;
   const how = 'Mở app Vừa Ngon Vừa Hời → Vé của tôi để lấy mã QR';
   const subject = `Đã giữ túi: ${d.bagName} lúc ${hm(d.pickupStart)}`;
   const total = vnd(d.totalVnd);
@@ -119,7 +118,7 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
               <span style="display:inline-block;padding-left:8px;font-family:'SF Mono',Menlo,Consolas,'Courier New',monospace;font-size:32px;line-height:1;font-weight:700;letter-spacing:8px;color:#C3441B;">${esc(code)}</span>
             </div>
             <p style="margin:24px 0 0;font-size:15px;line-height:1.6;color:#182420;">${how}</p>
-            <p style="margin:12px 0 0;font-size:14px;line-height:1.6;color:#54625E;">Bạn có thể hủy vé trong app đến ${esc(deadline)}.</p>
+            <p style="margin:12px 0 0;font-size:14px;line-height:1.6;color:#54625E;">Sau khi thanh toán, vé không thể hủy.</p>
           </td>
         </tr>
         <tr>
@@ -143,10 +142,50 @@ export function renderConfirmation(d: ConfirmationData): { subject: string; html
     '',
     `Mã dự phòng: ${code}`,
     how,
-    `Bạn có thể hủy vé trong app đến ${deadline}.`,
+    "Sau khi thanh toán, vé không thể hủy.",
   ].join('\n');
 
   return { subject, html, text };
+}
+
+export interface CancellationData {
+  name: string;
+  bagName: string;
+  storeName: string;
+  quantity: number;
+  reason: string;
+  note: string | null;
+  /** The buyer paid online: the money goes back to the card. */
+  refunded: boolean;
+}
+
+const CANCEL_REASON_TEXT: Record<string, string> = {
+  sold_out: 'cửa hàng đã hết túi',
+  closed: 'cửa hàng hôm nay đóng cửa',
+  other: 'cửa hàng không thể thực hiện đơn này',
+};
+
+/** "The store cancelled your order": reason, optional note, and what happens to the money. */
+export function renderCancellation(d: CancellationData): { subject: string; html: string; text: string } {
+  const why = CANCEL_REASON_TEXT[d.reason] ?? CANCEL_REASON_TEXT.other!;
+  const refund = d.refunded
+    ? 'Bạn đã thanh toán online nên khoản tiền sẽ được hoàn lại về phương thức thanh toán ban đầu, thường trong vài ngày làm việc.'
+    : 'Bạn chưa thanh toán nên không mất khoản nào.';
+  const lines = [
+    `Chào ${d.name}, rất tiếc, ${d.storeName} đã hủy đơn ${d.bagName} × ${d.quantity} của bạn vì ${why}.`,
+    ...(d.note ? [`Lời nhắn từ cửa hàng: ${d.note}`] : []),
+    refund,
+    'Xin lỗi bạn vì sự bất tiện này.',
+  ];
+  const subject = `Cửa hàng đã hủy đơn: ${d.bagName}`;
+  const html = `<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><title>Đã hủy đơn</title></head>
+<body style="margin:0;padding:24px 16px;background:#F7F8F7;font-family:'Be Vietnam Pro',-apple-system,'Segoe UI',Roboto,Arial,sans-serif;color:#182420;">
+<div style="max-width:480px;margin:0 auto;background:#FFFFFF;border:1px solid #E8E8E8;border-radius:16px;padding:28px;">
+<h1 style="margin:0 0 12px;font-size:22px;color:#C3441B;">Cửa hàng đã hủy đơn</h1>
+${lines.map((l) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;">${esc(l)}</p>`).join('')}
+</div></body></html>`;
+  return { subject, html, text: lines.join('\n\n') };
 }
 
 // ---- outbox job ----
@@ -182,8 +221,15 @@ export class ReservationEmailJob implements OnModuleInit {
     }
   }
 
-  /** Sends up to `limit` waiting confirmations, one row (and one transaction) at a time. */
+  /** Sends up to `limit` waiting confirmations, then up to `limit` store-cancellation notices. */
   async runBatch(limit = BATCH): Promise<{ sent: number; failed: number }> {
+    const a = await this.drain('confirm', limit);
+    const b = await this.drain('cancel', limit);
+    return { sent: a.sent + b.sent, failed: a.failed + b.failed };
+  }
+
+  /** One row (and one transaction) at a time. */
+  private async drain(kind: 'confirm' | 'cancel', limit: number): Promise<{ sent: number; failed: number }> {
     const out = { sent: 0, failed: 0 };
     if (!this.mail) return out;
     const mail = this.mail;
@@ -192,38 +238,70 @@ export class ReservationEmailJob implements OnModuleInit {
       const id = await this.prisma.$transaction(
         async (tx) => {
           // SKIP LOCKED: a concurrent run takes other rows; the lock is held until this send is recorded.
-          const [row] = await tx.$queryRaw<{ id: string }[]>`
+          const [row] =
+            kind === 'confirm'
+              ? await tx.$queryRaw<{ id: string }[]>`
             SELECT id FROM reservations
             WHERE status = 'reserved' AND confirmation_email_sent_at IS NULL AND email IS NOT NULL
               AND email_attempts < ${MAX_EMAIL_ATTEMPTS} AND id <> ALL(${handled}::uuid[])
               -- Too late to be useful once pickup is over (e.g. mail switched on after a backlog built up).
               AND EXISTS (SELECT 1 FROM bag_listings l WHERE l.id = reservations.listing_id AND l.pickup_end > now())
-            ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`;
+            ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`
+              : await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM reservations
+            WHERE cancelled_by = 'store' AND cancel_email_sent_at IS NULL AND email IS NOT NULL
+              AND cancel_email_attempts < ${MAX_EMAIL_ATTEMPTS} AND id <> ALL(${handled}::uuid[])
+            ORDER BY cancelled_at LIMIT 1 FOR UPDATE SKIP LOCKED`;
           if (!row) return null;
           const r = await tx.reservation.findUniqueOrThrow({
             where: { id: row.id },
             include: { listing: { include: { template: { include: { store: true } } } } },
           });
           const profile = await tx.profile.findUnique({ where: { id: r.userId } });
-          const { subject, html, text } = renderConfirmation({
-            name: profile?.fullName ?? '',
-            bagName: r.listing.template.name,
-            storeName: r.listing.template.store.name,
-            address: [r.listing.template.store.address, r.listing.template.store.district].filter(Boolean).join(', '),
-            pickupStart: r.listing.pickupStart,
-            pickupEnd: r.listing.pickupEnd,
-            quantity: r.quantity,
-            totalVnd: r.unitPrice * r.quantity,
-            code: r.code,
-          });
+          const name = profile?.fullName ?? '';
+          let rendered: { subject: string; html: string; text: string };
+          if (kind === 'confirm') {
+            rendered = renderConfirmation({
+              name,
+              bagName: r.listing.template.name,
+              storeName: r.listing.template.store.name,
+              address: [r.listing.template.store.address, r.listing.template.store.district].filter(Boolean).join(', '),
+              pickupStart: r.listing.pickupStart,
+              pickupEnd: r.listing.pickupEnd,
+              quantity: r.quantity,
+              totalVnd: r.unitPrice * r.quantity,
+              code: r.code,
+            });
+          } else {
+            const paid = await tx.payment.findFirst({ where: { reservationId: r.id, status: { in: ['refund_due', 'refunded'] } } });
+            rendered = renderCancellation({
+              name,
+              bagName: r.listing.template.name,
+              storeName: r.listing.template.store.name,
+              quantity: r.quantity,
+              reason: r.cancelReason ?? 'other',
+              note: r.cancelNote,
+              refunded: !!paid,
+            });
+          }
           try {
-            await mail.send({ to: r.email!, subject, html, text, idempotencyKey: `reservation-confirmation/${r.id}` });
-            await tx.reservation.update({ where: { id: r.id }, data: { confirmationEmailSentAt: new Date() } });
+            await mail.send({
+              to: r.email!,
+              ...rendered,
+              idempotencyKey: `reservation-${kind === 'confirm' ? 'confirmation' : 'cancellation'}/${r.id}`,
+            });
+            await tx.reservation.update({
+              where: { id: r.id },
+              data: kind === 'confirm' ? { confirmationEmailSentAt: new Date() } : { cancelEmailSentAt: new Date() },
+            });
             out.sent++;
           } catch (e) {
-            await tx.reservation.update({ where: { id: r.id }, data: { emailAttempts: { increment: 1 } } });
+            await tx.reservation.update({
+              where: { id: r.id },
+              data: kind === 'confirm' ? { emailAttempts: { increment: 1 } } : { cancelEmailAttempts: { increment: 1 } },
+            });
             out.failed++;
-            this.log.warn(`confirmation email for reservation ${r.id} failed: ${(e as Error).message}`);
+            this.log.warn(`${kind} email for reservation ${r.id} failed: ${(e as Error).message}`);
           }
           return r.id;
         },

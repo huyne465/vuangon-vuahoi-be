@@ -10,6 +10,21 @@ export interface AuthUser {
   email: string | null;
   /** Supabase's authenticator assurance level: aal2 means the session passed MFA (TOTP). */
   aal: 'aal1' | 'aal2';
+  /** Unix seconds of the newest email-OTP sign-in in the token's `amr` claim, or null. */
+  otpAt: number | null;
+}
+
+export const OTP_MAX_AGE_SECONDS = 300;
+
+/** The newest `{method: 'otp', timestamp}` entry of Supabase's `amr` claim (unix seconds), or null. */
+export function latestOtpAt(amr: unknown): number | null {
+  if (!Array.isArray(amr)) return null;
+  const times = amr.flatMap((e) =>
+    e && typeof e === 'object' && (e as { method?: unknown }).method === 'otp' && Number.isFinite((e as { timestamp?: unknown }).timestamp)
+      ? [(e as { timestamp: number }).timestamp]
+      : [],
+  );
+  return times.length ? Math.max(...times) : null;
 }
 
 /** Supabase's public signing keys, fetched and cached by jose. Tests replace it with a local key set. */
@@ -42,6 +57,7 @@ export class AuthGuard implements CanActivate {
         id: payload.sub!,
         email: typeof payload.email === 'string' ? payload.email : null,
         aal: payload.aal === 'aal2' ? 'aal2' : 'aal1',
+        otpAt: latestOtpAt(payload.amr),
       };
       return true;
     } catch (e) {

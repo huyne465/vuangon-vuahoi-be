@@ -9,7 +9,6 @@ import { refundPaid } from './ledger.js';
 import { PrismaService } from './prisma.service.js';
 import {
   HOLD_MINUTES,
-  MAX_BAGS_PER_DAY,
   newCode,
   newQrToken,
   parseIdempotencyKey,
@@ -45,8 +44,8 @@ export class ReservationsController {
     const now = new Date();
 
     const { reservation, replayed } = await this.prisma.$transaction(async (tx) => {
-      // Locking the profile row queues one person's bookings, so the key lookup and the daily
-      // count below cannot race with a double tap or a second phone.
+      // Locking the profile row queues one person's bookings, so the key lookup
+      // below cannot race with a double tap or a second phone.
       const profile = await tx.$queryRaw<unknown[]>`SELECT 1 FROM profiles WHERE id = ${user.id}::uuid FOR UPDATE`;
       if (!profile.length) throw new ApiError(409, 'PROFILE_REQUIRED', 'save a name and phone number first');
 
@@ -66,13 +65,6 @@ export class ReservationsController {
       });
       if (!listing) throw new ApiError(404, 'NOT_FOUND', 'bag not found');
       if (!isOnSale(listing, now)) throw new ApiError(409, 'BAG_UNAVAILABLE', 'this bag is paused or no longer taking bookings');
-
-      const booked = await tx.reservation.aggregate({
-        where: { userId: user.id, serviceDate: listing.serviceDate, status: { in: ['reserved', 'pending_payment', 'picked_up', 'no_show'] } },
-        _sum: { quantity: true },
-      });
-      if ((booked._sum.quantity ?? 0) + quantity > MAX_BAGS_PER_DAY)
-        throw new ApiError(409, 'DAILY_QUOTA_EXCEEDED', `at most ${MAX_BAGS_PER_DAY} bags a day`);
 
       // One atomic UPDATE: concurrent bookings queue on the row and only as many succeed as there are bags.
       const taken = await tx.bagListing.updateMany({
@@ -135,17 +127,27 @@ export class MyReservationsController {
     return toReservationDto(row, this.mediaUrl);
   }
 
-  /** Until pickup starts. The bags go back on sale; cancelling again returns the same cancelled ticket. */
+  /**
+   * Abandons an unpaid hold (the bags go back on sale); cancelling again returns the same cancelled ticket.
+   * A ticket paid online cannot be cancelled by the buyer (409 CANCEL_NOT_ALLOWED); refunds come from the store.
+   * With no online payment (PAYMENTS_MODE=off) a ticket can be cancelled until pickup starts.
+   */
   @Post(':id/cancel')
   @HttpCode(200)
   async cancel(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     const now = new Date();
     const row = await this.prisma.$transaction(async (tx) => {
+      const paid = await tx.payment.findFirst({ where: { reservationId: id, status: 'succeeded' }, select: { id: true } });
+      if (paid) {
+        const t = await tx.reservation.findFirst({ where: { id, userId: user.id }, include: withBag });
+        if (!t) throw new ApiError(404, 'RESERVATION_NOT_FOUND', 'no such ticket');
+        throw new ApiError(409, 'CANCEL_NOT_ALLOWED', 'Vé đã thanh toán không thể hủy');
+      }
       // Only a reserved or held ticket before pickup flips; concurrent cancels queue on the row and the rest flip nothing,
       // so the bags go back once.
       const flipped = await tx.reservation.updateMany({
         where: { id, userId: user.id, status: { in: ['reserved', 'pending_payment'] }, listing: { pickupStart: { gt: now } } },
-        data: { status: 'cancelled', cancelledAt: now },
+        data: { status: 'cancelled', cancelledAt: now, cancelledBy: 'buyer' },
       });
       const ticket = await tx.reservation.findFirst({ where: { id, userId: user.id }, include: withBag });
       if (!ticket) throw new ApiError(404, 'RESERVATION_NOT_FOUND', 'no such ticket');
