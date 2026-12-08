@@ -17,7 +17,7 @@ import {
   toReservationDto,
 } from './reservations.js';
 
-const withBag = { listing: { include: { template: { include: { store: true } } } } } as const;
+const withBag = { issue: { select: { status: true, adminNote: true } }, listing: { include: { template: { include: { store: true } } } } } as const;
 
 @Controller('reservations')
 @UseGuards(AuthGuard)

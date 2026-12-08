@@ -167,6 +167,7 @@ model Reservation {
   /// Set while `pending_payment`: when the hold ends (a CHECK requires it).
   holdExpiresAt           DateTime?         @map("hold_expires_at") @db.Timestamptz
   payments                Payment[]
+  issue                   ReservationIssue?
   ledgerEntries           LedgerEntry[]
   settlement              StoreSettlement?  @relation(fields: [settlementId], references: [id], onDelete: Restrict)
   // Restrict: a listing with bookings is closed, never deleted.
@@ -307,4 +308,27 @@ model Payout {
 
   @@index([storeId, createdAt])
   @@map("payouts")
+}
+
+/// A buyer's report of a faulty bag, with a photo, within 2 hours after pickup. One per ticket; refund only after an admin approves.
+model ReservationIssue {
+  id            String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  reservationId String      @unique @map("reservation_id") @db.Uuid
+  /// auth.users.id of the reporting buyer (no foreign key, as for Reservation).
+  userId        String      @map("user_id") @db.Uuid
+  /// 1 to 1000 characters (CHECK).
+  description   String
+  /// Key in the private `issue-photos` bucket.
+  photoPath     String      @map("photo_path")
+  /// 'pending' | 'approved' | 'rejected' (CHECK).
+  status        String      @default("pending")
+  adminNote     String?     @map("admin_note")
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz
+  resolvedAt    DateTime?   @map("resolved_at") @db.Timestamptz
+  /// auth.users.id of the admin.
+  resolvedBy    String?     @map("resolved_by") @db.Uuid
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+
+  @@index([status, createdAt])
+  @@map("reservation_issues")
 }

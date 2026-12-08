@@ -48,6 +48,8 @@ export interface ReservationRow {
   pickedUpAt: Date | null;
   pickedUpQuantity: number | null;
   holdExpiresAt: Date | null;
+  /** Include `issue` in the query so lists need no extra round trips. */
+  issue?: { status: string; adminNote: string | null } | null;
   listing: ListingRow;
 }
 
@@ -71,6 +73,8 @@ export function toReservationDto(r: ReservationRow, mediaUrl: string) {
     pickedUpQuantity: r.pickedUpQuantity,
     /** While `pending_payment`: when the bags go back on sale. */
     holdExpiresAt: r.holdExpiresAt?.toISOString() ?? null,
+    /** The buyer's faulty-bag report, if any; `note` is the admin's reason when rejected. */
+    issue: r.issue ? { status: r.issue.status, note: r.issue.status === 'rejected' ? r.issue.adminNote : null } : null,
     bag: { id: bag.id, name: bag.name, image: bag.image },
     store: bag.store,
   };
